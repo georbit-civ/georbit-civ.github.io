@@ -65,3 +65,282 @@ button.active{box-shadow:0 0 14px rgba(0,240,255,.35)}
 .viewItem:disabled{opacity:.45;cursor:default}
 .viewItem:disabled:hover{background:#0b2134;border-color:rgba(0,240,255,.4)}
 #menuSearch{margin-bottom:8px}
+
+/* Events news bar — eye-catching, below title, above tabs */
+#eventsBar{position:fixed;top:86px;left:14px;right:14px;z-index:10;display:flex;align-items:stretch;gap:0;background:rgba(40,4,8,.88);border:1px solid rgba(255,45,45,.65);border-radius:10px;overflow:hidden;box-shadow:0 0 22px rgba(255,30,30,.35);backdrop-filter:blur(12px)}
+#eventsLabel{display:flex;align-items:center;gap:8px;background:#d90429;color:#fff;font-weight:800;letter-spacing:2px;font-size:14px;padding:8px 14px;white-space:nowrap;animation:eventsPulse 1.4s ease-in-out infinite}
+.eventsDot{width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 10px #fff;animation:eventsBlink 1s steps(2,start) infinite}
+@keyframes eventsPulse{0%,100%{box-shadow:inset 0 0 0 rgba(255,255,255,0)}50%{box-shadow:inset 0 0 22px rgba(255,255,255,.45)}}
+@keyframes eventsBlink{50%{opacity:.25}}
+#eventsItems{display:flex;flex:1;overflow-x:auto;scrollbar-width:none}
+#eventsItems::-webkit-scrollbar{display:none}
+.eventsItem{flex:1;display:flex;align-items:stretch;border-left:1px solid rgba(255,255,255,.14)}
+#eventsItems button{flex:1;white-space:nowrap;background:transparent;border:none;border-radius:0;color:#ffe9e9;font-size:13.5px;padding:8px 6px 8px 14px;text-align:left}
+#eventsItems button b{color:#ffd700;text-transform:uppercase;letter-spacing:.5px}
+#eventsItems button:hover,#eventsItems button.active{background:rgba(255,45,45,.22);box-shadow:none}
+.sourceLink{display:flex;align-items:center;white-space:nowrap;color:#7df9ff;font-size:11px;font-weight:700;letter-spacing:.4px;text-decoration:none;padding:8px 12px 8px 4px}
+.sourceLink:hover{text-decoration:underline;color:#fff}
+#tabs{top:136px}
+#menu,#viewsMenu{top:190px}
+@media(max-width:760px){
+ #eventsBar{top:142px;left:8px;right:8px}
+ #eventsLabel{font-size:11px;padding:7px 9px;letter-spacing:1px}
+ #eventsItems button{font-size:12px;padding:7px 4px 7px 10px}
+ .sourceLink{font-size:10px;padding:7px 10px 7px 2px}
+ #tabs{top:186px}
+ #menu,#viewsMenu{top:234px}
+}
+
+/* Cuba attack marker: past event. Far = explosion only, close = static plane above explosion */
+.attackMarker{transform:translate(-8%,-115%);display:flex;gap:8px;align-items:center;background:rgba(60,0,0,.92);border:2px solid #ff2d2d;border-radius:10px;padding:7px 11px;color:#fff;font:700 14px ui-monospace,monospace;text-decoration:none;white-space:nowrap;box-shadow:0 0 22px rgba(255,45,45,.75);pointer-events:auto}
+.attackMarker.close{flex-direction:column;align-items:center;gap:2px}
+.attackRow{display:flex;gap:8px;align-items:center}
+.attackMarker small{color:#ffb3b3;font-weight:400;font-size:11px}
+.attackExplosion{font-size:30px;line-height:1;flex:none;filter:drop-shadow(0 0 8px rgba(255,120,0,.95))}
+.attackPlane{font-size:34px;line-height:1;color:#fff;filter:drop-shadow(0 0 7px rgba(125,211,252,.95));transform:rotate(45deg)}
+
+/* Cuba zoom hologram map: lazy layer, only on close zoom to Cuba */
+#cubaMapWrap{position:fixed;inset:0;z-index:5;background:#010308}
+#cubaMapWrap[hidden]{display:none}
+#cubaMap{position:absolute;inset:0;background:#02101d}
+#cubaMap .leaflet-tile{filter:invert(1) hue-rotate(180deg) saturate(.75) brightness(.92) contrast(.92)}
+#cubaMapBar{position:absolute;left:14px;right:14px;bottom:104px;z-index:600;display:flex;gap:14px;align-items:center;justify-content:space-between;padding:9px 13px;color:#fff;font-size:13px}
+#cubaMapBar strong{color:var(--gold);letter-spacing:1.5px;white-space:nowrap}
+#cubaMapBar a{color:#7df9ff}
+#cubaMapClose{white-space:nowrap;border-color:var(--gold);color:#fff7cc}
+.cubaAttackIcon{background:transparent;border:none;text-align:center;pointer-events:none}
+.cubaAttackIcon .plane{display:block;font-size:34px;line-height:1;color:#fff;transform:rotate(45deg);filter:drop-shadow(0 0 7px rgba(125,211,252,.95))}
+.cubaAttackIcon .boom{display:block;font-size:40px;line-height:1;filter:drop-shadow(0 0 10px rgba(255,120,0,.95))}
+.cubaAttackIcon .tag{display:inline-block;margin-top:3px;background:rgba(60,0,0,.92);border:2px solid #ff2d2d;border-radius:9px;padding:5px 9px;color:#fff;font:700 12px ui-monospace,monospace;white-space:nowrap;box-shadow:0 0 20px rgba(255,45,45,.75)}
+.leaflet-control-attribution{background:rgba(3,12,24,.82)!important;color:#9fc6da!important;font-size:10px!important}
+.leaflet-control-attribution a{color:#7df9ff!important}
+.leaflet-bar a{background:#0b2134!important;color:#dbfaff!important;border-color:rgba(0,240,255,.4)!important}
+@media(max-width:760px){#cubaMapBar{left:8px;right:8px;bottom:96px;flex-wrap:wrap;font-size:11px;gap:7px}}
+
+/* Iraq timeline hologram map */
+#iraqMapWrap{position:fixed;inset:0;z-index:5;background:#010308}
+#iraqMapWrap[hidden]{display:none}
+#iraqMap{position:absolute;inset:0;background:#02101d}
+#iraqMap .leaflet-tile{filter:invert(1) hue-rotate(180deg) saturate(.75) brightness(.92) contrast(.92)}
+#iraqTimeline{position:absolute;left:14px;right:14px;bottom:104px;z-index:600;padding:10px 14px;color:#fff}
+#iraqTlHead{display:flex;gap:14px;align-items:center;justify-content:space-between;font-size:13px}
+#iraqTlHead strong{color:var(--gold);letter-spacing:1.5px;white-space:nowrap}
+#iraqEventLabel{flex:1;text-align:center}
+#iraqEventLabel a{color:#7df9ff}
+#iraqMapClose{white-space:nowrap;border-color:var(--gold);color:#fff7cc}
+#iraqTlControls{display:flex;gap:12px;align-items:center;margin-top:8px}
+#iraqPlay{font-size:18px;min-width:46px;border-color:#ff2d2d;color:#fff}
+#iraqTrack{position:relative;flex:1;height:28px}
+#iraqScrub{width:100%;accent-color:#ff2d2d;margin:6px 0}
+#iraqTicks{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
+#iraqTicks i{position:absolute;width:3px;height:12px;background:#ff2d2d;box-shadow:0 0 6px #ff2d2d;transform:translateX(-50%)}
+#iraqDate{font:700 13px ui-monospace,monospace;color:#ffd700;white-space:nowrap}
+.iraqEventIcon{background:transparent;border:none;text-align:center;pointer-events:none;animation:iraqPop .45s ease-out}
+@keyframes iraqPop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.iraqEventIcon .weapon{display:block;font-size:32px;line-height:1;filter:drop-shadow(0 0 8px rgba(255,120,0,.95))}
+.iraqEventIcon .boom{display:block;font-size:28px;line-height:1}
+.iraqEventIcon .tag{display:inline-block;margin-top:2px;background:rgba(60,0,0,.9);border:1.5px solid #ff2d2d;border-radius:8px;padding:3px 7px;color:#fff;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.iraqEventIcon.old{opacity:.45;animation:none}
+.iraqEventIcon.old .tag{display:none}
+@media(max-width:760px){#iraqTimeline{left:8px;right:8px;bottom:96px;padding:8px}#iraqTlHead{flex-wrap:wrap;font-size:11px}#iraqEventLabel{order:3;flex-basis:100%}}
+/* Iran timeline hologram map */
+#iranMapWrap{position:fixed;inset:0;z-index:5;background:#010308}
+#iranMapWrap[hidden]{display:none}
+#iranMap{position:absolute;inset:0;background:#02101d}
+#iranMap .leaflet-tile{filter:invert(1) hue-rotate(180deg) saturate(.75) brightness(.92) contrast(.92)}
+#iranTimeline{position:absolute;left:14px;right:14px;bottom:104px;z-index:600;padding:10px 14px;color:#fff}
+#iranTlHead{display:flex;gap:14px;align-items:center;justify-content:space-between;font-size:13px}
+#iranTlHead strong{color:var(--gold);letter-spacing:1.5px;white-space:nowrap}
+#iranEventLabel{flex:1;text-align:center}
+#iranEventLabel a{color:#7df9ff}
+#iranMapClose{white-space:nowrap;border-color:var(--gold);color:#fff7cc}
+#iranTlControls{display:flex;gap:12px;align-items:center;margin-top:8px}
+#iranPlay{font-size:18px;min-width:46px;border-color:#ff2d2d;color:#fff}
+#iranTrack{position:relative;flex:1;height:28px}
+#iranScrub{width:100%;accent-color:#ff2d2d;margin:6px 0}
+#iranTicks{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
+#iranTicks i{position:absolute;width:3px;height:12px;background:#ff2d2d;box-shadow:0 0 6px #ff2d2d;transform:translateX(-50%)}
+#iranDate{font:700 13px ui-monospace,monospace;color:#ffd700;white-space:nowrap}
+.iranEventIcon{background:transparent;border:none;text-align:center;pointer-events:none;animation:iranPop .45s ease-out}
+@keyframes iranPop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.iranEventIcon .weapon{display:block;font-size:32px;line-height:1;filter:drop-shadow(0 0 8px rgba(255,120,0,.95))}
+.iranEventIcon .boom{display:block;font-size:28px;line-height:1}
+.iranEventIcon .tag{display:inline-block;margin-top:2px;background:rgba(60,0,0,.9);border:1.5px solid #ff2d2d;border-radius:8px;padding:3px 7px;color:#fff;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.iranEventIcon.old{opacity:.45;animation:none}
+.iranEventIcon.old .tag{display:none}
+@media(max-width:760px){#iranTimeline{left:8px;right:8px;bottom:96px;padding:8px}#iranTlHead{flex-wrap:wrap;font-size:11px}#iranEventLabel{order:3;flex-basis:100%}}
+
+/* Israel timeline hologram map */
+#israelMapWrap{position:fixed;inset:0;z-index:5;background:#010308}
+#israelMapWrap[hidden]{display:none}
+#israelMap{position:absolute;inset:0;background:#02101d}
+#israelMap .leaflet-tile{filter:invert(1) hue-rotate(180deg) saturate(.75) brightness(.92) contrast(.92)}
+#israelTimeline{position:absolute;left:14px;right:14px;bottom:104px;z-index:600;padding:10px 14px;color:#fff}
+#israelTlHead{display:flex;gap:14px;align-items:center;justify-content:space-between;font-size:13px}
+#israelTlHead strong{color:var(--gold);letter-spacing:1.5px;white-space:nowrap}
+#israelEventLabel{flex:1;text-align:center}
+#israelEventLabel a{color:#7df9ff}
+#israelMapClose{white-space:nowrap;border-color:var(--gold);color:#fff7cc}
+#israelTlControls{display:flex;gap:12px;align-items:center;margin-top:8px}
+#israelPlay{font-size:18px;min-width:46px;border-color:#ff2d2d;color:#fff}
+#israelTrack{position:relative;flex:1;height:28px}
+#israelScrub{width:100%;accent-color:#ff2d2d;margin:6px 0}
+#israelTicks{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
+#israelTicks i{position:absolute;width:3px;height:12px;background:#ff2d2d;box-shadow:0 0 6px #ff2d2d;transform:translateX(-50%)}
+#israelDate{font:700 13px ui-monospace,monospace;color:#ffd700;white-space:nowrap}
+.israelEventIcon{background:transparent;border:none;text-align:center;pointer-events:none;animation:israelPop .45s ease-out}
+@keyframes israelPop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.israelEventIcon .weapon{display:block;font-size:32px;line-height:1;filter:drop-shadow(0 0 8px rgba(255,120,0,.95))}
+.israelEventIcon .boom{display:block;font-size:28px;line-height:1}
+.israelEventIcon .tag{display:inline-block;margin-top:2px;background:rgba(60,0,0,.9);border:1.5px solid #ff2d2d;border-radius:8px;padding:3px 7px;color:#fff;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.israelEventIcon.old{opacity:.45;animation:none}
+.israelEventIcon.old .tag{display:none}
+@media(max-width:760px){#israelTimeline{left:8px;right:8px;bottom:96px;padding:8px}#israelTlHead{flex-wrap:wrap;font-size:11px}#israelEventLabel{order:3;flex-basis:100%}}
+
+/* Detailed map open: bottom-left hint must not cover timeline (Bo screenshot) */
+body.detail-map-open #hint{display:none !important}
+
+/* History browse by country / by date (Bo, 29 Dec 2026) */
+#viewsMenu{width:340px;max-height:calc(100vh - 300px);display:flex;flex-direction:column}
+#viewsMenu[hidden]{display:none}
+#historyPanel{margin:2px 0 10px;border:1px solid rgba(255,215,0,.35);border-radius:10px;padding:8px;background:rgba(20,14,2,.45)}
+#historyPanel[hidden]{display:none}
+.historyTabs{display:flex;gap:6px;margin-bottom:8px}
+.historyTabs button{flex:1;padding:7px 8px;font-size:13px}
+.historyTabs button.active{border-color:var(--gold);background:rgba(255,215,0,.16);color:#fff7cc;font-weight:700}
+#historyList{overflow-y:auto;max-height:min(46vh,430px);display:flex;flex-direction:column;gap:4px;padding-right:2px}
+.historyCountry{margin-bottom:6px}
+.historyCountry>button{width:100%;text-align:left;font-weight:700}
+.historyCountry>button small{float:right;color:var(--gold)}
+.historyEvent{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;padding:6px 8px;font-size:12px;line-height:1.35}
+.historyEvent .hDate{color:var(--gold);font-weight:700;white-space:nowrap}
+.historyEvent .hCountry{color:#7df9ff;font-weight:700;white-space:nowrap}
+@media(max-width:760px){#viewsMenu{width:calc(100vw - 16px);max-height:calc(100vh - 330px)}#historyList{max-height:38vh}}
+
+/* Mobile timeline + History (Bo, 29 Dec 2026): full-width bottom bar,
+   large touch targets, wrapped event label, nothing overlapping. */
+@media(max-width:760px){
+  /* Detailed map open: timeline owns the bottom; legend/events/tabs
+     step aside so nothing overlaps (they return on the globe). */
+  body.detail-map-open #hudBottom,
+  body.detail-map-open #eventsBar,
+  body.detail-map-open #tabs{display:none !important}
+  #iraqTimeline,#iranTimeline,#israelTimeline,#cubaMapBar{
+    left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));
+    padding:10px;max-height:46dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #iraqTlHead,#iranTlHead,#israelTlHead{flex-wrap:wrap;gap:8px;font-size:12px}
+  #iraqEventLabel,#iranEventLabel,#israelEventLabel{
+    order:3;flex:1 1 100%;text-align:left;white-space:normal;
+    overflow-wrap:anywhere;line-height:1.45;max-height:22dvh;overflow-y:auto}
+  #iraqTlControls,#iranTlControls,#israelTlControls{gap:10px;margin-top:10px}
+  #iraqPlay,#iranPlay,#israelPlay{min-width:56px;min-height:56px;font-size:22px;border-radius:12px;touch-action:manipulation}
+  #iraqTrack,#iranTrack,#israelTrack{height:56px;display:flex;align-items:center}
+  #iraqScrub,#iranScrub,#israelScrub{height:44px;margin:0;touch-action:pan-x}
+  #iraqScrub::-webkit-slider-thumb,#iranScrub::-webkit-slider-thumb,#israelScrub::-webkit-slider-thumb{
+    width:30px;height:30px}
+  #iraqTicks,#iranTicks,#israelTicks{top:6px}
+  #iraqDate,#iranDate,#israelDate{font-size:12px}
+  #iraqMapClose,#iranMapClose,#israelMapClose,#cubaMapClose{min-height:44px;touch-action:manipulation}
+  /* History browse: full-width sheet, scrollable list, big touch rows */
+  #viewsMenu{left:8px;right:8px;width:auto;top:234px;
+    max-height:calc(100dvh - 330px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #historyList{max-height:34dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+  .historyTabs button{min-height:48px;font-size:14px;touch-action:manipulation}
+  .historyCountry>button{min-height:48px}
+  .historyEvent{min-height:48px;padding:9px 8px;font-size:12.5px;touch-action:manipulation}
+  #menu{max-height:calc(100dvh - 330px)}
+}
+
+/* Detailed map/timeline open: HUD steps aside on every viewport (Bo).
+   Only back button + timeline + source (inside map bars) stay. */
+body.detail-map-open #hudTop,
+body.detail-map-open #eventsBar,
+body.detail-map-open #tabs,
+body.detail-map-open #menu,
+body.detail-map-open #viewsMenu,
+body.detail-map-open #hint,
+body.detail-map-open #hudBottom{display:none !important}
+body.detail-map-open #iraqTimeline,
+body.detail-map-open #iranTimeline,
+body.detail-map-open #israelTimeline,
+body.detail-map-open #cubaMapBar{bottom:14px}
+@media(max-width:760px){
+  body.detail-map-open #iraqTimeline,
+  body.detail-map-open #iranTimeline,
+  body.detail-map-open #israelTimeline,
+  body.detail-map-open #cubaMapBar{bottom:calc(8px + env(safe-area-inset-bottom))}
+}
+
+/* Branches PRESSURE / HISTORY (Bo, 29 Dec 2026): one clear branch at a
+   time, active highlighted, no Views confusion. Mobile first. */
+.branchSwitch{display:flex;gap:6px;background:rgba(0,0,0,.35);border:1px solid rgba(0,240,255,.35);border-radius:999px;padding:4px}
+.branchSwitch button{border-radius:999px;padding:9px 16px;font-weight:800;letter-spacing:1.5px;border-color:transparent;background:transparent;color:#9fc6da;min-height:44px;touch-action:manipulation}
+.branchSwitch button.active{background:rgba(255,215,0,.18);border-color:var(--gold);color:#fff7cc;box-shadow:0 0 16px rgba(255,215,0,.45)}
+body.branch-history #eventsBar,body.branch-history #tabs,body.branch-history #menuBtn,body.branch-history #hudBottom{display:none !important}
+#historyMenu{position:fixed;right:14px;top:86px;z-index:11;width:360px;max-width:calc(100vw - 28px);max-height:calc(100dvh - 120px);display:flex;flex-direction:column;padding:12px}
+#historyMenu[hidden]{display:none}
+#historyClose{padding:4px 9px;min-height:44px}
+.historyPrompt{color:#fff;font-weight:800;letter-spacing:1px;margin:6px 2px 8px}
+.historyEra,.historyBack{display:flex;align-items:center;width:100%;text-align:left;font-weight:700;min-height:52px;margin-bottom:6px;touch-action:manipulation}
+.historyEra small{margin-left:auto;color:var(--gold)}
+.historyBack{color:#7df9ff}
+.comingLater{color:#93b4c7;font-size:12px;padding:2px}
+body.detail-map-open #historyMenu{display:none !important}
+@media(max-width:760px){
+  #hudTop{flex-wrap:wrap}
+  .branchSwitch{order:2;flex:1 1 100%;justify-content:stretch}
+  .branchSwitch button{flex:1;padding:10px 6px;font-size:14px}
+  #question{order:3}
+  .focusSwitch{order:4;margin-left:auto}
+  #eventsBar{top:196px}
+  #tabs{top:240px}
+  #menu{top:288px;max-height:calc(100dvh - 420px)}
+  #historyMenu{left:8px;right:8px;top:150px;width:auto;max-height:calc(100dvh - 170px)}
+  #historyList{max-height:none;flex:1;min-height:0}
+}
+
+/* Iran regional map labels (Bo): neighbors, Hormuz, USA at sea */
+.regionLabel,.hormuzLabel,.usaSeaLabel{background:transparent;border:none;text-align:center;pointer-events:none}
+.regionLabel span{display:inline-block;background:rgba(3,12,24,.72);border:1px solid rgba(0,240,255,.55);border-radius:999px;padding:3px 9px;color:#bffcff;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.hormuzLabel span{display:inline-block;background:rgba(60,0,0,.92);border:2px solid #ff2d2d;border-radius:999px;padding:5px 11px;color:#fff;font:800 13px ui-monospace,monospace;white-space:nowrap;box-shadow:0 0 18px rgba(255,45,45,.8)}
+.usaSeaLabel span{display:inline-block;background:rgba(3,20,50,.92);border:2px solid #4d8dff;border-radius:10px;padding:6px 10px;color:#fff;font:800 12px ui-monospace,monospace;line-height:1.35;box-shadow:0 0 18px rgba(77,141,255,.75)}
+.usaSeaLabel small{color:#bcd7ff;font-weight:400;font-size:10px}
+@media(max-width:760px){.regionLabel span{font-size:10px;padding:2px 7px}.hormuzLabel span{font-size:12px}.usaSeaLabel span{font-size:11px}}
+
+/* Sudan timeline hologram map */
+#sudanMapWrap{position:fixed;inset:0;z-index:5;background:#010308}
+#sudanMapWrap[hidden]{display:none}
+#sudanMap{position:absolute;inset:0;background:#02101d}
+#sudanMap .leaflet-tile{filter:invert(1) hue-rotate(180deg) saturate(.75) brightness(.92) contrast(.92)}
+#sudanTimeline{position:absolute;left:14px;right:14px;bottom:14px;z-index:600;padding:10px 14px;color:#fff}
+#sudanTlHead{display:flex;gap:14px;align-items:center;justify-content:space-between;font-size:13px}
+#sudanTlHead strong{color:var(--gold);letter-spacing:1.5px;white-space:nowrap}
+#sudanEventLabel{flex:1;text-align:center}
+#sudanEventLabel a{color:#7df9ff}
+#sudanMapClose{white-space:nowrap;border-color:var(--gold);color:#fff7cc}
+#sudanLegend{display:flex;gap:14px;flex-wrap:wrap;margin-top:7px;font-size:11.5px;color:#cfefff}
+#sudanLegend i{display:inline-block;width:14px;height:10px;margin-right:5px;border-radius:2px;vertical-align:-1px}
+.rsfSwatch{background:rgba(255,45,45,.55);border:1px solid #ff2d2d}
+.safSwatch{background:rgba(0,240,255,.35);border:1px solid #00f0ff}
+#sudanTlControls{display:flex;gap:12px;align-items:center;margin-top:8px}
+#sudanPlay{font-size:18px;min-width:46px;border-color:#ff2d2d;color:#fff}
+#sudanTrack{position:relative;flex:1;height:28px}
+#sudanScrub{width:100%;accent-color:#ff2d2d;margin:6px 0}
+#sudanTicks{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
+#sudanTicks i{position:absolute;width:3px;height:12px;background:#ff2d2d;box-shadow:0 0 6px #ff2d2d;transform:translateX(-50%)}
+#sudanDate{font:700 13px ui-monospace,monospace;color:#ffd700;white-space:nowrap}
+.sudanEventIcon{background:transparent;border:none;text-align:center;pointer-events:none;animation:iranPop .45s ease-out}
+.sudanEventIcon .weapon{display:block;font-size:32px;line-height:1;filter:drop-shadow(0 0 8px rgba(255,120,0,.95))}
+.sudanEventIcon .boom{display:block;font-size:28px;line-height:1}
+.sudanEventIcon .tag{display:inline-block;margin-top:2px;background:rgba(60,0,0,.9);border:1.5px solid #ff2d2d;border-radius:8px;padding:3px 7px;color:#fff;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.sudanEventIcon.old{opacity:.45;animation:none}
+.sudanEventIcon.old .tag{display:none}
+@media(max-width:760px){
+  #sudanTimeline{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));padding:10px;max-height:46dvh;overflow-y:auto}
+  #sudanTlHead{flex-wrap:wrap;gap:8px;font-size:12px}
+  #sudanEventLabel{order:3;flex:1 1 100%;text-align:left;overflow-wrap:anywhere;line-height:1.45}
+  #sudanPlay{min-width:56px;min-height:56px;font-size:22px;border-radius:12px}
+  #sudanTrack{height:56px;display:flex;align-items:center}
+  #sudanScrub{height:44px;margin:0}
+  #sudanMapClose{min-height:44px}
+}

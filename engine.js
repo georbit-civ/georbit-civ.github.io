@@ -17,7 +17,6 @@ const ACTORS = {
   NATO:    { name:'NATO',    capital:[50.88,4.42],   flag:NATO_FLAG, colors:['#002147','#ffffff','#002147'], country:null, group:'nato', wave:'#7fd4ff' },
   China:   { name:'China',   capital:[39.90,116.40], flag:'https://flagcdn.com/w80/cn.png', colors:['#de2910','#ffde00','#de2910'], country:'China', wave:'#ffde00' },
   Russia:  { name:'Russia',  capital:[55.76,37.62],  flag:'https://flagcdn.com/w80/ru.png', colors:['#ffffff','#0039a6','#d52b1e'], country:'Russia', wave:'#ff4d4d' },
-  'EU/Mexico':{ name:'EU/Mexico', capital:[19.43,-99.13], flag:'https://flagcdn.com/w80/mx.png', colors:['#006847','#ffffff','#ce1126'], country:'Mexico', wave:'#2ee66b' },
   Ukraine: { name:"Ukraine", capital:[50.45, 30.52], flag:'https://flagcdn.com/w80/ua.png', colors:["#005bbb", "#ffd500", "#005bbb"], wave:"#ffd500", country:"Ukraine" },
   Taiwan: { name:"Taiwan", capital:[25.03, 121.56], flag:'https://flagcdn.com/w80/tw.png', colors:["#fe0000", "#000095", "#ffffff"], wave:"#fe0000", country:"Taiwan" },
   Iran: { name:"Iran", capital:[35.69, 51.39], flag:'https://flagcdn.com/w80/ir.png', colors:["#239f40", "#ffffff", "#da0000"], wave:"#da0000", country:"Iran" },
@@ -165,7 +164,7 @@ const TABS = [
    Greenland: US annexation/tariff pressure and expanded military footprint,
    Danish sovereignty and block grant, EU/NATO Arctic backing. Chinese and
    Russian pressure is indirect/negligible, so omitted.
-   Cuba: US strike, oil blockade and sanctions dominate; Russian oil and
+   Cuba: US attack, oil blockade and sanctions dominate; Russian oil and
    Chinese support are real but far smaller; Iran only condemned, omitted.
    All dataset countries covered 28 Dec 2026 from real current situations;
    neighbors are never listed by default — a friendly neighbor with negligible
@@ -187,10 +186,10 @@ const SCENARIOS = {
     name:'Cuba', country:'Cuba', capital:[23.11,-82.37], view:{lat:26,lng:-78,altitude:1.35}, flag:'cu', highlight:true,
     question:'Who is pressuring Cuba?',
     values:{
-      total:     { USA:82, Russia:8, China:7, 'EU/Mexico':3 },
+      total:     { USA:82, Russia:8, China:7, EU:2, Mexico:1 },
       military:  { USA:94, Russia:4, China:2 },
-      economy:   { USA:72, China:13, Russia:9, 'EU/Mexico':6 },
-      diplomacy: { USA:58, China:20, Russia:16, 'EU/Mexico':6 }
+      economy:   { USA:72, China:13, Russia:9, EU:4, Mexico:2 },
+      diplomacy: { USA:58, China:20, Russia:16, EU:3, Mexico:3 }
     }
   },
   ukraine: { name:"Ukraine", country:"Ukraine", capital:[50.45, 30.52], view:{lat:49,lng:32,altitude:1.45}, flag:'ua', highlight:true, question:'Who is pressuring Ukraine?', values:{ total:{"Russia": 78, "EU": 12, "USA": 10}, military:{"Russia": 88, "NorthKorea": 7, "Belarus": 5}, economy:{"Russia": 45, "EU": 35, "USA": 20}, diplomacy:{"Russia": 55, "USA": 25, "EU": 20} } },
@@ -374,7 +373,16 @@ const NATO_COUNTRIES = new Set(['Albania','Belgium','Bulgaria','Canada','Croatia
 
 const $ = id => document.getElementById(id);
 let globe, countries = [], focusId = 'cuba' /* Cuba is the latest news: front-page default focus (Bo, 28 Dec 2026) */, customFocus = null, tabId = 'total';
-let altitude = 1.35, idleTimer = null, currentArcs = [], zoomTimer = null;
+let altitude = 1.35, idleTimer = null, currentArcs = [], currentFlowPaths = [], zoomTimer = null;
+let attackEl = null, attackClose = null; /* Cuba marker zoom state */
+let cubaMap = null, cubaMapLoading = null, cubaMapOpen = false;
+let iraqMap = null, iraqMapOpen = false, iraqMarkers = [], iraqTimer = null, iraqPlaying = false;
+let iranMap = null, iranMapOpen = false, iranMarkers = [], iranTimer = null, iranPlaying = false, iranSeaMarker = null;
+let israelMap = null, israelMapOpen = false, israelMarkers = [], israelTimer = null, israelPlaying = false;
+let sudanMap = null, sudanMapOpen = false, sudanMarkers = [], sudanTimer = null, sudanPlaying = false, sudanControlLayers = {};
+let lastPolyClick = { name:null, time:0 };
+let currentView = 'global'; /* Iraq timeline lives under History only (Bo, 29 Dec 2026) */
+function syncDetailMapHint(){ document.body.classList.toggle('detail-map-open', cubaMapOpen || iraqMapOpen || iranMapOpen || israelMapOpen || sudanMapOpen); }
 
 function countryName(f){ return f.properties?.ADMIN || f.properties?.name || f.properties?.NAME || ''; }
 function iso2(f){ const c = f.properties?.ISO_A2; return (c && c !== '-99') ? c.toLowerCase() : null; }
@@ -461,46 +469,76 @@ function capColor(f){
   if(kind === 'denmark') return 'rgba(200,16,46,0.78)';
   if(kind === 'eu') return 'rgba(0,51,153,0.72)';
   if(kind === 'nato') return 'rgba(0,33,71,0.82)';
-  return 'rgba(10,42,67,0.72)'; /* main pressurer is NOT filled, border only */
+  return 'rgba(10,42,67,0.72)'; /* pressurers are NOT filled, gold border only; focus alone has gold fill */
+}
+/* Every pressuring country gets a gold border (Bo, 29 Dec 2026), not
+   only the main one: Cuba is pressured by USA, Russia, China and
+   EU and Mexico separately, so all their borders are gold. Thickness/intensity scale
+   with percentage; the focus country stays distinct with gold FILL. */
+function pressurerBorders(){
+  const map = new Map();
+  for(const [id,pct] of sortedValues()){
+    const actor = ACTORS[id]; if(!actor) continue;
+    const group = !!actor.group;
+    for(const name of actorCountries(actor)){
+      if(name === scenario().country) continue;
+      const prev = map.get(name);
+      if(!prev || pct > prev.pct) map.set(name, { pct, group });
+    }
+  }
+  return map;
+}
+function goldBorderStyle(pct, group){
+  const t = Math.sqrt(Math.max(0, Math.min(100, pct))) / 10; /* 0..1 */
+  return {
+    stroke: (0.17 + t * 0.32) * (group ? 0.62 : 1),
+    color: `rgba(255,215,0,${(0.58 + t * 0.42).toFixed(2)})`
+  };
 }
 function strokeColor(f){
   const name = countryName(f);
   if(name === scenario().country) return '#ffd700';
-  const main = ACTORS[mainActor()];
-  if(main && main.country && main.country === name) return '#ffd700';
+  const p = pressurerBorders().get(name);
+  if(p) return goldBorderStyle(p.pct, p.group).color;
   return 'rgba(0,240,255,0.55)';
 }
 
-/* Thick border lines drawn as paths: gold focus border, and main pressurer
-   emphasis as border line only (whole country is never colored). */
-function borderPaths(names, stroke){
-  const wanted = new Set(names), paths = [];
+/* Thick border lines drawn as paths: gold focus border, and gold border
+   for EVERY pressuring country (whole pressurer country never filled). */
+function borderPaths(entries){
+  const wanted = new Map(entries.map(e => [e.name, e])), paths = [];
   for(const f of countries){
-    if(!wanted.has(countryName(f))) continue;
+    const entry = wanted.get(countryName(f));
+    if(!entry) continue;
     const g = f.geometry; if(!g) continue;
     const polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
     for(const poly of polys) for(const ring of poly){
       if(ring.length > 2){
         const step = Math.max(1, Math.ceil(ring.length / 500));
-        paths.push({ coords:ring.filter((_,i) => i % step === 0).map(([lng,lat]) => [lat,lng]), stroke });
+        paths.push({ coords:ring.filter((_,i) => i % step === 0).map(([lng,lat]) => [lat,lng]), stroke:entry.stroke, color:entry.color });
       }
     }
   }
   return paths;
 }
 function renderBorders(){
-  /* Gold focus border + main pressurer emphasis as border line only.
-     Group actors (EU/NATO) never outline all member borders. */
-  const main = ACTORS[mainActor()];
-  const paths = borderPaths([scenario().country], 0.34);
-  if(main && main.country && main.country !== scenario().country)
-    paths.push(...borderPaths([main.country], 0.46));
-  globe.pathsData(paths)
+  /* Gold focus border (focus also gold-filled, so it stays distinct) +
+     gold border for every pressurer, thicker/brighter with percentage.
+     Group actors (EU/NATO) outline member borders thinner.
+     Paths layer is borders only; pressure arcs animate themselves. */
+  const entries = [{ name:scenario().country, stroke:0.34, color:'#ffd700' }];
+  for(const [name,p] of pressurerBorders())
+    entries.push({ name, ...goldBorderStyle(p.pct, p.group) });
+  const paths = borderPaths(entries);
+  globe.pathsData([...paths, ...currentFlowPaths])
     .pathPoints(d => d.coords)
-    .pathPointLat(pt => pt[0]).pathPointLng(pt => pt[1]).pathPointAlt(0.02)
-    .pathColor(() => '#ffd700')
+    .pathPointLat(pt => pt[0]).pathPointLng(pt => pt[1])
+    .pathPointAlt(pt => pt.length > 2 ? pt[2] : 0.02)
+    .pathColor(d => d.color || '#ffd700')
     .pathStroke(d => d.stroke)
-    .pathDashLength(1).pathDashGap(0)
+    .pathDashLength(d => d.dashLength ?? 1)
+    .pathDashGap(d => d.dashGap ?? 0)
+    .pathDashAnimateTime(d => d.dashAnimateTime ?? 0)
     .pathTransitionDuration(0);
 }
 function renderPolygons(){
@@ -524,19 +562,21 @@ function arcStrokeWidth(d){
      gently (square root, hard cap) so a short high-percentage arc like
      USA 82% -> Cuba never becomes a huge ribbon crossing borders, while
      Denmark 30% -> Greenland keeps its nice thinner look. */
-  const base = Math.min(0.72, 0.16 + Math.sqrt(d.pct) / 16);
+  const base = Math.min(0.9, 0.22 + Math.sqrt(d.pct) / 13);
   const zoomThin = Math.pow(Math.max(0.10, Math.min(1, altitude / 1.35)), 1.35);
   return Math.max(0.035, base * zoomThin);
 }
 function arcAltitudeFor(a, sc, pct){
-  /* Low arcs, scaled by distance: short arcs stay low and inside the
-     picture, long arcs rise a little. Never a tall wall over borders. */
+  /* Arcs clearly above the surface (Bo, 29 Dec 2026): the old low arcs
+     sank into / behind the planet and read as static lines. Scaled by
+     distance so short arcs stay inside the picture, but never so low
+     that the line disappears into the globe. */
   const rad = Math.PI / 180;
   const dLat = (sc.capital[0] - a.capital[0]) * rad;
   const dLng = (sc.capital[1] - a.capital[1]) * rad;
   const h = Math.sin(dLat/2)**2 + Math.cos(a.capital[0]*rad) * Math.cos(sc.capital[0]*rad) * Math.sin(dLng/2)**2;
   const distDeg = 2 * Math.asin(Math.min(1, Math.sqrt(h))) / rad;
-  return Math.min(0.20, 0.035 + distDeg / 420 + pct / 4000);
+  return Math.min(0.34, 0.10 + distDeg / 300 + pct / 3000);
 }
 function renderArcs(){
   const sc = scenario(), vals = sortedValues(), main = mainActor();
@@ -549,16 +589,22 @@ function renderArcs(){
       altitude:arcAltitudeFor(a, sc, pct)
     };
   });
+  /* ONE animated pressure line per arc (Bo, 29 Dec 2026): no static
+     underlay plus thin overlay. The thick flag-color arc itself is the
+     moving flow filling toward the focus country; stronger percentage
+     = thicker and faster. */
   globe.arcsData(currentArcs)
     .arcColor(d => d.color)
     .arcStroke(arcStrokeWidth)
     .arcAltitude(d => d.altitude)
-    .arcDashLength(1).arcDashGap(0) /* solid arcs (Bo); red epicenter rings carry the pulse */
-    .arcDashAnimateTime(0);
+    .arcDashLength(0.24).arcDashGap(0.07)
+    .arcDashAnimateTime(d => Math.max(700, 1800 - d.pct * 14));
+  currentFlowPaths = [];
+  renderBorders();
 
   /* Red epicenter rings expanding from the pressuring capital, Civ VI
      style -- the version Bo saw and liked. Bigger percentage = wider,
-     faster rings; main pressurer widest. Solid flag-color arcs above
+     faster rings; main pressurer widest. Animated flag-color arcs above
      carry the direction to the focus country. */
   if(globe.pointsData) globe.pointsData([]);
   const rings = vals.map(([id,pct]) => {
@@ -571,6 +617,9 @@ function renderArcs(){
       propagationSpeed:maxRadius / (repeatPeriod / 1000)
     };
   });
+  /* Cuba attack layer (prototype, Bo 29 Dec 2026): only confirmed
+     location is Port of Havana military facility / naval shipyard,
+     Reuters 28 Dec 2026. City-level point, no invented exact coords. */
   globe.ringsData(rings)
     .ringLat(d => d.lat).ringLng(d => d.lng)
     .ringAltitude(0.018)
@@ -579,6 +628,564 @@ function renderArcs(){
     .ringPropagationSpeed(d => d.propagationSpeed)
     .ringRepeatPeriod(d => d.repeatPeriod)
     .ringResolution(64);
+}
+
+
+function updateAttackMarker(){
+  if(!attackEl) return;
+  const close = altitude < 0.9;
+  if(close === attackClose) return;
+  attackClose = close;
+  const label = `<span>US attack — Port of Havana<br><small>28 Dec 2026 · source Reuters ↗</small></span>`;
+  attackEl.innerHTML = close
+    ? `<a class="attackMarker close" href="https://www.reuters.com/world/americas/us-strikes-cuba-what-we-know-so-far-2026-12-28/" target="_blank" rel="noopener noreferrer" title="Source: Reuters, 28 Dec 2026"><span class="attackPlane" aria-hidden="true">✈</span><span class="attackRow"><span class="attackExplosion">💥</span>${label}</span></a>`
+    : `<a class="attackMarker" href="https://www.reuters.com/world/americas/us-strikes-cuba-what-we-know-so-far-2026-12-28/" target="_blank" rel="noopener noreferrer" title="Source: Reuters, 28 Dec 2026"><span class="attackExplosion">💥</span>${label}</a>`;
+}
+
+/* Cuba zoom hologram map (Bo, 29 Dec 2026): detailed cities/roads/rail
+   only when zoomed close to Cuba. Leaflet + OpenStreetMap tiles are lazy
+   loaded on first close zoom, so the planet carries no extra weight.
+   Zooming the map out past Cuba (or Back button) returns to globe. */
+function loadCubaMapLib(){
+  if(window.L) return Promise.resolve();
+  if(cubaMapLoading) return cubaMapLoading;
+  cubaMapLoading = new Promise((resolve,reject)=>{
+    const css=document.createElement('link'); css.rel='stylesheet';
+    css.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    const js=document.createElement('script');
+    js.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    js.onload=resolve; js.onerror=reject; document.head.appendChild(js);
+  });
+  return cubaMapLoading;
+}
+async function openCubaMap(){
+  if(cubaMapOpen || focusId!=='cuba' || customFocus) return;
+  cubaMapOpen = true;
+  try{ await loadCubaMapLib(); }catch(e){ cubaMapOpen=false; return; }
+  if(focusId!=='cuba'){ cubaMapOpen=false; return; }
+  $('cubaMapWrap').hidden = false; syncDetailMapHint();
+  if(!cubaMap){
+    const bounds = L.latLngBounds([19.7,-85.2],[23.5,-73.9]);
+    cubaMap = L.map('cubaMap',{ zoomControl:true, minZoom:6, maxZoom:15,
+      maxBounds:bounds.pad(0.35), maxBoundsViscosity:0.85, worldCopyJump:false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+      maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(cubaMap);
+    const cuba = countries.find(f=>countryName(f)==='Cuba');
+    if(cuba) L.geoJSON(cuba,{ style:{ color:'#ffd700', weight:3, opacity:1,
+      fillColor:'#ffd700', fillOpacity:0.10 } }).addTo(cubaMap);
+    const icon = L.divIcon({ className:'cubaAttackIcon', iconSize:[190,96], iconAnchor:[95,82],
+      html:'<span class="plane">✈</span><span class="boom">💥</span><span class="tag">Port of Havana · 28 Dec 2026</span>' });
+    L.marker([23.11,-82.37],{ icon, interactive:false }).addTo(cubaMap);
+    cubaMap.fitBounds(bounds);
+    cubaMap.on('zoomend',()=>{ if(cubaMap.getZoom()<=6) closeCubaMap(); });
+  }
+  setTimeout(()=>cubaMap.invalidateSize(),60);
+  wakeUI();
+}
+function closeCubaMap(){
+  if(!cubaMapOpen) return;
+  cubaMapOpen = false;
+  $('cubaMapWrap').hidden = true; syncDetailMapHint();
+  altitude = 1.0;
+  globe.pointOfView({lat:24,lng:-79,altitude:1.0},0);
+  updateAttackMarker(); wakeUI();
+}
+function maybeCubaMap(){
+  if(focusId==='cuba' && !customFocus && altitude < 0.62) openCubaMap();
+  else if(cubaMapOpen && focusId!=='cuba') closeCubaMap();
+}
+
+
+/* Iraq war timeline map (Bo, 29 Dec 2026): same lazy hologram map as
+   Cuba, plus timeline. Events city-level, dates/sources verified from
+   NDU Iraq Timeline and CNN ISIS Fast Facts. Icons show method. */
+const IRAQ_SRC1='https://ndupress.ndu.edu/Media/News/News-Article-View/Article/915981/annex-c-iraq-timeline/';
+const IRAQ_SRC2='https://www.cnn.com/world/isis-fast-facts?cid=external-feeds_iluminar_meta';
+const IRAQ_EVENTS=[
+ {date:'2003-03-20',lat:33.31,lng:44.36,icon:'✈',city:'Baghdad',label:'US-led invasion begins — air attacks on Baghdad',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2003-04-09',lat:33.31,lng:44.36,icon:'🛡️',city:'Baghdad',label:'Baghdad falls, Saddam regime collapses',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2003-08-19',lat:33.31,lng:44.36,icon:'💥',city:'Baghdad',label:'Truck bomb destroys UN headquarters',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2003-12-13',lat:34.60,lng:43.68,icon:'🛡️',city:'Tikrit',label:'Saddam Hussein captured near Tikrit',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2004-11-07',lat:33.35,lng:43.78,icon:'🛡️',city:'Fallujah',label:'Second Battle of Fallujah begins',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2006-02-22',lat:34.20,lng:43.87,icon:'💥',city:'Samarra',label:'Al-Askari shrine bombing ignites civil war',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2007-01-10',lat:33.31,lng:44.36,icon:'🛡️',city:'Baghdad',label:'US troop surge announced',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2011-12-18',lat:30.51,lng:47.81,icon:'🛡️',city:'Basra',label:'Last US combat troops leave Iraq',src:IRAQ_SRC1,srcName:'NDU Timeline'},
+ {date:'2014-06-10',lat:36.34,lng:43.13,icon:'🛡️',city:'Mosul',label:'ISIS captures Mosul',src:IRAQ_SRC2,srcName:'CNN'},
+ {date:'2014-08-08',lat:36.19,lng:44.01,icon:'✈',city:'Erbil',label:'US air attacks resume against ISIS',src:IRAQ_SRC2,srcName:'CNN'},
+ {date:'2016-10-17',lat:36.34,lng:43.13,icon:'🛡️',city:'Mosul',label:'Battle to retake Mosul begins',src:IRAQ_SRC2,srcName:'CNN'},
+ {date:'2017-07-10',lat:36.34,lng:43.13,icon:'🛡️',city:'Mosul',label:'Mosul liberated from ISIS',src:IRAQ_SRC2,srcName:'CNN'},
+ {date:'2017-12-09',lat:33.31,lng:44.36,icon:'💥',city:'Baghdad',label:'Iraq declares ISIS defeated in Iraq',src:IRAQ_SRC2,srcName:'CNN'},
+ {date:'2020-01-03',lat:33.26,lng:44.23,icon:'🚀',city:'Baghdad',label:'US drone attack kills Qasem Soleimani',src:IRAQ_SRC2,srcName:'CNN'}
+];
+const iraqT0=Date.parse(IRAQ_EVENTS[0].date), iraqT1=Date.parse(IRAQ_EVENTS[IRAQ_EVENTS.length-1].date);
+function iraqSetTime(frac){
+  const t=iraqT0+(iraqT1-iraqT0)*frac;
+  let current=null;
+  IRAQ_EVENTS.forEach((e,i)=>{
+    const on=Date.parse(e.date)<=t;
+    if(on) current=e;
+    if(iraqMarkers[i]){
+      const el=iraqMarkers[i].getElement();
+      if(el){ el.style.display=on?'':'none'; el.classList.toggle('old', on && e!==current); }
+    }
+  });
+  const d=new Date(t);
+  $('iraqDate').textContent=d.toISOString().slice(0,10);
+  $('iraqEventLabel').innerHTML=current
+    ? `${current.icon} <b>${current.city}</b> · ${current.date} — ${current.label} · <a href="${current.src}" target="_blank" rel="noopener noreferrer">${current.srcName} ↗</a>`
+    : 'Press play — the story starts in 2003.';
+  $('iraqScrub').value=Math.round(frac*1000);
+}
+function iraqStop(){ iraqPlaying=false; clearInterval(iraqTimer); const b=$('iraqPlay'); if(b)b.textContent='▶'; }
+async function openIraqMap(){
+  if(iraqMapOpen || currentView!=='history' || focusId!=='iraq' || customFocus) return;
+  iraqMapOpen=true;
+  try{ await loadCubaMapLib(); }catch(e){ iraqMapOpen=false; return; }
+  if(focusId!=='iraq' || currentView!=='history'){ iraqMapOpen=false; return; }
+  $('iraqMapWrap').hidden=false; syncDetailMapHint();
+  if(!iraqMap){
+    const bounds=L.latLngBounds([28.5,38.5],[37.6,49.0]);
+    iraqMap=L.map('iraqMap',{zoomControl:true,minZoom:5,maxZoom:15,maxBounds:bounds.pad(0.35),maxBoundsViscosity:0.85});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(iraqMap);
+    const iraq=countries.find(f=>countryName(f)==='Iraq');
+    if(iraq) L.geoJSON(iraq,{style:{color:'#ffd700',weight:3,opacity:1,fillColor:'#ffd700',fillOpacity:0.10}}).addTo(iraqMap);
+    iraqMarkers=IRAQ_EVENTS.map(e=>{
+      const icon=L.divIcon({className:'iraqEventIcon',iconSize:[150,84],iconAnchor:[75,72],
+        html:`<span class="weapon">${e.icon}</span><span class="boom">💥</span><span class="tag">${e.city} · ${e.date}</span>`});
+      return L.marker([e.lat,e.lng],{icon,interactive:false}).addTo(iraqMap);
+    });
+    $('iraqTicks').innerHTML=IRAQ_EVENTS.map(e=>
+      `<i style="left:${((Date.parse(e.date)-iraqT0)/(iraqT1-iraqT0)*100).toFixed(2)}%" title="${e.date} ${e.city}"></i>`).join('');
+    $('iraqScrub').addEventListener('input',ev=>{ iraqStop(); iraqSetTime(ev.target.value/1000); });
+    $('iraqPlay').onclick=()=>{
+      if(iraqPlaying){ iraqStop(); return; }
+      iraqPlaying=true; $('iraqPlay').textContent='⏸';
+      let frac=$('iraqScrub').value/1000; if(frac>=0.999) frac=0;
+      iraqTimer=setInterval(()=>{ frac+=0.0022; if(frac>=1){frac=1;iraqStop();} iraqSetTime(frac); },50);
+    };
+    iraqMap.fitBounds(bounds);
+    iraqMap.on('zoomend',()=>{ if(iraqMap.getZoom()<=5) closeIraqMap(); });
+  }
+  iraqSetTime($('iraqScrub').value/1000);
+  setTimeout(()=>iraqMap.invalidateSize(),60);
+  wakeUI();
+}
+function closeIraqMap(){
+  if(!iraqMapOpen) return;
+  iraqStop(); iraqMapOpen=false; $('iraqMapWrap').hidden=true; syncDetailMapHint();
+  altitude=1.05; globe.pointOfView({lat:33.2,lng:44.4,altitude:1.05},0); wakeUI();
+}
+function maybeIraqMap(){
+  if(currentView==='history' && focusId==='iraq' && !customFocus && altitude<0.62) openIraqMap();
+  else if(iraqMapOpen && focusId!=='iraq') closeIraqMap();
+}
+
+/* Iran war timeline map (Bo, 29 Dec 2026): same lazy hologram map as
+   Iraq — Bo meant Iran (current), Iraq map kept too. Events city-level,
+   2024-2026 direct Iran/Israel/US attacks, sources linked per event. */
+const IRAN_SRC_TIMELINE='https://www.jewsnews.co.il/explainers/iran-israel-timeline/';
+const IRAN_SRC_ISW='https://understandingwar.org/research/middle-east/iran-update-special-report-june-22-2025-morning-edition/';
+const IRAN_SRC_REUTERS_2026='https://www.reuters.com/world/middle-east/trump-says-nobody-knows-who-is-running-iran-2026-10-06/';
+const IRAN_SRC_QESHM='https://www.reuters.com/world/middle-east/us-struck-irans-qeshm-island-wall-street-journal-reports-2026-11-03/';
+const IRAN_SRC_HORMUZ='https://www.reuters.com/world/middle-east/tanker-attacked-off-iraq-another-hormuz-ukmto-says-2026-12-29/';
+const IRAN_EVENTS=[
+ {date:'2024-04-13',lat:32.08,lng:34.78,icon:'🚀',city:'Tel Aviv',label:'Iran first direct attack on Israel — 300+ drones and missiles',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2024-04-19',lat:32.65,lng:51.67,icon:'✈',city:'Isfahan',label:'Israel limited air attack near Isfahan air defence',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2024-07-31',lat:35.69,lng:51.39,icon:'💥',city:'Tehran',label:'Hamas leader Ismail Haniyeh killed in Tehran',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2024-10-01',lat:32.08,lng:34.78,icon:'🚀',city:'Tel Aviv',label:'Iran fires about 180 ballistic missiles at Israel',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2024-10-26',lat:35.69,lng:51.39,icon:'✈',city:'Tehran',label:'Israel openly attacks Iran — air defences and missile sites',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-13',lat:33.72,lng:51.73,icon:'✈',city:'Natanz',label:'Israel opens 12-day war — Natanz nuclear site attacked',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-13',lat:35.69,lng:51.39,icon:'✈',city:'Tehran',label:'Tehran command sites attacked, commanders killed',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-14',lat:27.47,lng:52.61,icon:'✈',city:'South Pars',label:'Israel attacks South Pars gas field refinery',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-16',lat:35.69,lng:51.39,icon:'✈',city:'Tehran',label:'Israel attacks Iranian state TV (IRIB) live on air',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-19',lat:34.37,lng:49.24,icon:'✈',city:'Arak',label:'Israel attacks Arak heavy water reactor',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2025-06-22',lat:34.88,lng:50.99,icon:'✈',city:'Fordow',label:'US B-2 bombers attack Fordow nuclear site',src:IRAN_SRC_ISW,srcName:'ISW'},
+ {date:'2025-06-22',lat:33.72,lng:51.73,icon:'✈',city:'Natanz',label:'US bunker-buster bombs attack Natanz',src:IRAN_SRC_ISW,srcName:'ISW'},
+ {date:'2025-06-22',lat:32.65,lng:51.67,icon:'🚀',city:'Isfahan',label:'US cruise missiles attack Isfahan nuclear site',src:IRAN_SRC_ISW,srcName:'ISW'},
+ {date:'2025-06-24',lat:35.69,lng:51.39,icon:'💥',city:'Tehran',label:'Ceasefire ends the 12-day war',src:IRAN_SRC_TIMELINE,srcName:'Timeline'},
+ {date:'2026-02-28',lat:35.69,lng:51.39,icon:'✈',city:'Tehran',label:'US-Israel war on Iran begins — Khamenei killed',src:IRAN_SRC_REUTERS_2026,srcName:'Reuters'},
+ {date:'2026-11-02',lat:26.96,lng:56.27,icon:'✈',city:'Qeshm Island',label:'US limited defensive attack on Qeshm Island',src:IRAN_SRC_QESHM,srcName:'Reuters'},
+ {date:'2026-12-28',lat:26.20,lng:56.25,icon:'💥',city:'Strait of Hormuz',label:'Tanker attacked in Strait of Hormuz off Khasab',src:IRAN_SRC_HORMUZ,srcName:'Reuters'}
+];
+const iranT0=Date.parse(IRAN_EVENTS[0].date), iranT1=Date.parse(IRAN_EVENTS[IRAN_EVENTS.length-1].date);
+function iranSetTime(frac){
+  const t=iranT0+(iranT1-iranT0)*frac;
+  let current=null;
+  IRAN_EVENTS.forEach((ev,i)=>{
+    const on=Date.parse(ev.date)<=t;
+    if(on) current=ev;
+    if(iranMarkers[i]){
+      const el=iranMarkers[i].getElement();
+      if(el){ el.style.display=on?'':'none'; el.classList.toggle('old', on && ev!==current); }
+    }
+  });
+  const d=new Date(t);
+  $('iranDate').textContent=d.toISOString().slice(0,10);
+  $('iranEventLabel').innerHTML=current
+    ? `${current.icon} <b>${current.city}</b> · ${current.date} — ${current.label} · <a href="${current.src}" target="_blank" rel="noopener noreferrer">${current.srcName} ↗</a>`
+    : 'Press play — the story starts in 2024.';
+  $('iranScrub').value=Math.round(frac*1000);
+  if(iranSeaMarker){ const el=iranSeaMarker.getElement(); if(el) el.style.display = t>=Date.parse('2025-06-22') ? '' : 'none'; }
+}
+function iranStop(){ iranPlaying=false; clearInterval(iranTimer); const b=$('iranPlay'); if(b)b.textContent='▶'; }
+async function openIranMap(){
+  if(iranMapOpen || focusId!=='iran' || customFocus) return;
+  iranMapOpen=true;
+  try{ await loadCubaMapLib(); }catch(err){ iranMapOpen=false; return; }
+  if(focusId!=='iran'){ iranMapOpen=false; return; }
+  $('iranMapWrap').hidden=false; syncDetailMapHint();
+  if(!iranMap){
+    const bounds=L.latLngBounds([21.0,32.0],[40.5,64.5]); /* regional: Israel, Iraq, Gulf, Hormuz, sea */
+    iranMap=L.map('iranMap',{zoomControl:true,minZoom:4,maxZoom:15,maxBounds:bounds.pad(0.18),maxBoundsViscosity:0.85});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(iranMap);
+    const iran=countries.find(f=>countryName(f)==='Iran');
+    if(iran) L.geoJSON(iran,{style:{color:'#ffd700',weight:3,opacity:1,fillColor:'#ffd700',fillOpacity:0.10}}).addTo(iranMap);
+    /* Neighboring conflict countries stay in frame (Bo): Israel, Iraq and
+       the Gulf states outlined cyan with plain labels. */
+    ['Israel','Iraq','Saudi Arabia','United Arab Emirates','Qatar','Kuwait','Oman','Bahrain','Lebanon','Syria','Jordan'].forEach(name=>{
+      const f=countries.find(x=>countryName(x)===name); if(!f) return;
+      L.geoJSON(f,{style:{color:'#00f0ff',weight:2,opacity:.85,fillColor:'#00f0ff',fillOpacity:0.04}}).addTo(iranMap);
+    });
+    [['🇮🇱 Israel',31.2,35.0],['🇮🇶 Iraq',33.2,44.4],['Saudi Arabia',24.6,45.1],['UAE',24.2,54.3],['Qatar',25.3,51.2],['Kuwait',29.3,47.5],['Oman',21.5,57.0]].forEach(([label,lat,lng])=>{
+      L.marker([lat,lng],{interactive:false,icon:L.divIcon({className:'regionLabel',iconSize:[150,24],iconAnchor:[75,12],html:`<span>${label}</span>`})}).addTo(iranMap);
+    });
+    /* Strait of Hormuz: always labeled, key chokepoint. */
+    L.circle([26.56,56.25],{radius:65000,color:'#ff2d2d',weight:2,fillColor:'#ff2d2d',fillOpacity:.12}).addTo(iranMap);
+    L.marker([26.56,56.25],{interactive:false,icon:L.divIcon({className:'hormuzLabel',iconSize:[190,30],iconAnchor:[95,42],html:'<span>🌊 Strait of Hormuz</span>'})}).addTo(iranMap);
+    /* USA attacked from the sea (22 Jun 2025 submarine Tomahawks at Isfahan):
+       marker sits in the sea, exact spot was not disclosed. */
+    iranSeaMarker=L.marker([22.6,59.8],{interactive:false,icon:L.divIcon({className:'usaSeaLabel',iconSize:[230,64],iconAnchor:[115,32],
+      html:'<span>🚀 🇺🇸 USA — attack from the sea<br><small>submarine missiles · 22 Jun 2025 · exact spot not disclosed</small></span>'})}).addTo(iranMap);
+    iranMarkers=IRAN_EVENTS.map(ev=>{
+      const icon=L.divIcon({className:'iranEventIcon',iconSize:[150,84],iconAnchor:[75,72],
+        html:`<span class="weapon">${ev.icon}</span><span class="boom">💥</span><span class="tag">${ev.city} · ${ev.date}</span>`});
+      return L.marker([ev.lat,ev.lng],{icon,interactive:false}).addTo(iranMap);
+    });
+    $('iranTicks').innerHTML=IRAN_EVENTS.map(ev=>
+      `<i style="left:${((Date.parse(ev.date)-iranT0)/(iranT1-iranT0)*100).toFixed(2)}%" title="${ev.date} ${ev.city}"></i>`).join('');
+    $('iranScrub').addEventListener('input',ev=>{ iranStop(); iranSetTime(ev.target.value/1000); });
+    $('iranPlay').onclick=()=>{
+      if(iranPlaying){ iranStop(); return; }
+      iranPlaying=true; $('iranPlay').textContent='⏸';
+      let frac=$('iranScrub').value/1000; if(frac>=0.999) frac=0;
+      iranTimer=setInterval(()=>{ frac+=0.0022; if(frac>=1){frac=1;iranStop();} iranSetTime(frac); },50);
+    };
+    iranMap.fitBounds(bounds);
+    iranMap.on('zoomend',()=>{ if(iranMap.getZoom()<=4) closeIranMap(); });
+  }
+  iranSetTime($('iranScrub').value/1000);
+  setTimeout(()=>iranMap.invalidateSize(),60);
+  wakeUI();
+}
+function closeIranMap(){
+  if(!iranMapOpen) return;
+  iranStop(); iranMapOpen=false; $('iranMapWrap').hidden=true; syncDetailMapHint();
+  altitude=1.45; globe.pointOfView({lat:32,lng:53,altitude:1.45},0); wakeUI();
+}
+function maybeIranMap(){
+  if(focusId==='iran' && !customFocus && altitude<0.62) openIranMap();
+  else if(iranMapOpen && focusId!=='iran') closeIranMap();
+}
+
+/* Israel war timeline map (Bo, 29 Dec 2026): same lazy hologram map as
+   Iraq — Events city-level,
+   2023-2026 multi-front war, sources linked per event. */
+const ISRAEL_SRC_ADL='https://www.adl.org/resources/backgrounder/october-7th-war-timeline-key-events-and-issues';
+const ISRAEL_SRC_LOOP='https://inthelooplive.com/timelines/israel-gaza-lebanon/';
+const ISRAEL_EVENTS=[
+ {date:'2023-10-07',lat:31.39,lng:34.47,icon:'🛡️',city:'Southern Israel',label:'Hamas attack from Gaza — about 1,200 killed, hostages taken',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2023-10-08',lat:33.28,lng:35.57,icon:'🚀',city:'Northern Israel',label:'Hezbollah opens northern front with rocket fire',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2023-10-27',lat:31.50,lng:34.47,icon:'🛡️',city:'Gaza City',label:'Israel begins ground operation in Gaza',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2024-04-13',lat:32.08,lng:34.78,icon:'🚀',city:'Tel Aviv',label:'Iran first direct drone and missile attack on Israel',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2024-09-17',lat:33.89,lng:35.50,icon:'💥',city:'Beirut',label:'Hezbollah pagers explode across Lebanon',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2024-09-27',lat:33.85,lng:35.51,icon:'✈',city:'Beirut',label:'Israeli air attack kills Hezbollah leader Hassan Nasrallah',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2024-10-01',lat:33.10,lng:35.58,icon:'🛡️',city:'South Lebanon',label:'Israeli troops cross into Lebanon',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2024-10-01',lat:32.08,lng:34.78,icon:'🚀',city:'Tel Aviv',label:'Iran fires about 180 ballistic missiles at Israel',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2024-10-16',lat:31.29,lng:34.25,icon:'🛡️',city:'Rafah',label:'Hamas leader Yahya Sinwar killed in Rafah',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2024-11-27',lat:33.89,lng:35.50,icon:'💥',city:'Beirut',label:'Israel–Hezbollah ceasefire takes effect',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2025-01-19',lat:31.50,lng:34.47,icon:'💥',city:'Gaza City',label:'Gaza ceasefire and hostage exchange begin',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2025-03-18',lat:31.50,lng:34.47,icon:'✈',city:'Gaza City',label:'Gaza ceasefire ends, war resumes',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2025-06-13',lat:32.08,lng:34.78,icon:'✈',city:'Tel Aviv',label:'Israel opens 12-day war with Iran; missiles answer',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2025-06-24',lat:32.08,lng:34.78,icon:'💥',city:'Tel Aviv',label:'Israel–Iran ceasefire ends the 12-day war',src:ISRAEL_SRC_ADL,srcName:'ADL Timeline'},
+ {date:'2025-10-10',lat:31.50,lng:34.47,icon:'💥',city:'Gaza City',label:'New Gaza ceasefire begins',src:ISRAEL_SRC_LOOP,srcName:'Timeline'},
+ {date:'2026-03-02',lat:33.28,lng:35.57,icon:'🚀',city:'Northern Israel',label:'Hezbollah fires on northern Israel again',src:ISRAEL_SRC_LOOP,srcName:'Timeline'}
+];
+const israelT0=Date.parse(ISRAEL_EVENTS[0].date), israelT1=Date.parse(ISRAEL_EVENTS[ISRAEL_EVENTS.length-1].date);
+function israelSetTime(frac){
+  const t=israelT0+(israelT1-israelT0)*frac;
+  let current=null;
+  ISRAEL_EVENTS.forEach((ev,i)=>{
+    const on=Date.parse(ev.date)<=t;
+    if(on) current=ev;
+    if(israelMarkers[i]){
+      const el=israelMarkers[i].getElement();
+      if(el){ el.style.display=on?'':'none'; el.classList.toggle('old', on && ev!==current); }
+    }
+  });
+  const d=new Date(t);
+  $('israelDate').textContent=d.toISOString().slice(0,10);
+  $('israelEventLabel').innerHTML=current
+    ? `${current.icon} <b>${current.city}</b> · ${current.date} — ${current.label} · <a href="${current.src}" target="_blank" rel="noopener noreferrer">${current.srcName} ↗</a>`
+    : 'Press play — the story starts in 2023.';
+  $('israelScrub').value=Math.round(frac*1000);
+}
+function israelStop(){ israelPlaying=false; clearInterval(israelTimer); const b=$('israelPlay'); if(b)b.textContent='▶'; }
+async function openIsraelMap(){
+  if(israelMapOpen || focusId!=='israel' || customFocus) return;
+  israelMapOpen=true;
+  try{ await loadCubaMapLib(); }catch(err){ israelMapOpen=false; return; }
+  if(focusId!=='israel'){ israelMapOpen=false; return; }
+  $('israelMapWrap').hidden=false; syncDetailMapHint();
+  if(!israelMap){
+    const bounds=L.latLngBounds([29.4,33.8],[34.7,36.7]);
+    israelMap=L.map('israelMap',{zoomControl:true,minZoom:5,maxZoom:15,maxBounds:bounds.pad(0.30),maxBoundsViscosity:0.85});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(israelMap);
+    const israel=countries.find(f=>countryName(f)==='Israel');
+    if(israel) L.geoJSON(israel,{style:{color:'#ffd700',weight:3,opacity:1,fillColor:'#ffd700',fillOpacity:0.10}}).addTo(israelMap);
+    israelMarkers=ISRAEL_EVENTS.map(ev=>{
+      const icon=L.divIcon({className:'israelEventIcon',iconSize:[150,84],iconAnchor:[75,72],
+        html:`<span class="weapon">${ev.icon}</span><span class="boom">💥</span><span class="tag">${ev.city} · ${ev.date}</span>`});
+      return L.marker([ev.lat,ev.lng],{icon,interactive:false}).addTo(israelMap);
+    });
+    $('israelTicks').innerHTML=ISRAEL_EVENTS.map(ev=>
+      `<i style="left:${((Date.parse(ev.date)-israelT0)/(israelT1-israelT0)*100).toFixed(2)}%" title="${ev.date} ${ev.city}"></i>`).join('');
+    $('israelScrub').addEventListener('input',ev=>{ israelStop(); israelSetTime(ev.target.value/1000); });
+    $('israelPlay').onclick=()=>{
+      if(israelPlaying){ israelStop(); return; }
+      israelPlaying=true; $('israelPlay').textContent='⏸';
+      let frac=$('israelScrub').value/1000; if(frac>=0.999) frac=0;
+      israelTimer=setInterval(()=>{ frac+=0.0022; if(frac>=1){frac=1;israelStop();} israelSetTime(frac); },50);
+    };
+    israelMap.fitBounds(bounds);
+    israelMap.on('zoomend',()=>{ if(israelMap.getZoom()<=5) closeIsraelMap(); });
+  }
+  israelSetTime($('israelScrub').value/1000);
+  setTimeout(()=>israelMap.invalidateSize(),60);
+  wakeUI();
+}
+function closeIsraelMap(){
+  if(!israelMapOpen) return;
+  israelStop(); israelMapOpen=false; $('israelMapWrap').hidden=true; syncDetailMapHint();
+  altitude=1.15; globe.pointOfView({lat:31.5,lng:35,altitude:1.15},0); wakeUI();
+}
+function maybeIsraelMap(){
+  if(focusId==='israel' && !customFocus && altitude<0.62) openIsraelMap();
+  else if(israelMapOpen && focusId!=='israel') closeIsraelMap();
+}
+
+
+
+/* Sudan war timeline map (Bo, 31 Dec 2026): regional hologram map,
+   7 events from Sudan pack, occupation colour phases (schematic regions,
+   not exact frontlines), outside pressure with attribution. */
+const SUDAN_SRC_CFR='https://www.cfr.org/global-conflict-tracker/conflict/power-struggle-sudan/alerts';
+const SUDAN_SRC_CHRON='https://en.wikipedia.org/wiki/List_of_engagements_during_the_Sudanese_civil_war_(2023%E2%80%93present)';
+const SUDAN_EVENTS=[
+ {date:'2023-04-15',lat:15.50,lng:32.56,icon:'🛡️',city:'Khartoum',label:'Fighting breaks out between the army (SAF) and the RSF — war begins in the capital',src:SUDAN_SRC_CHRON,srcName:'Chronology'},
+ {date:'2023-11-04',lat:12.05,lng:24.88,icon:'🛡️',city:'Darfur',label:'RSF takes most of Darfur in the west (Nyala 26 Oct, Geneina 4 Nov)',src:SUDAN_SRC_CHRON,srcName:'Chronology'},
+ {date:'2023-12-18',lat:14.40,lng:33.52,icon:'🛡️',city:'Wad Madani',label:'RSF enters the Gezira capital, farmland south of Khartoum',src:SUDAN_SRC_CHRON,srcName:'Chronology'},
+ {date:'2025-03-25',lat:15.50,lng:32.56,icon:'🛡️',city:'Khartoum',label:'Army retakes the capital (palace 21 Mar, airport 25 Mar); RSF pulls out',src:SUDAN_SRC_CHRON,srcName:'Chronology'},
+ {date:'2025-10-26',lat:13.62,lng:25.35,icon:'💥',city:'El Fasher',label:'After a siege of 500+ days, the last big Darfur city outside RSF control falls to the RSF',src:SUDAN_SRC_CHRON,srcName:'Chronology'},
+ {date:'2026-01-01',lat:13.18,lng:30.22,icon:'🛡️',city:'El-Obeid',label:'2026: heaviest fighting moves to Kordofan and Blue Nile; RSF pushes toward El-Obeid',src:SUDAN_SRC_CFR,srcName:'CFR'},
+ {date:'2026-12-27',lat:12.97,lng:36.16,icon:'💥',city:'Gallabat / Gedaref',label:'Clashes on the Ethiopia border — Sudan calls Ethiopia an “aggressor state”; Ethiopia denies it. Thousands flee, crossing closed',src:SUDAN_SRC_CFR,srcName:'CFR'}
+];
+const sudanT0=Date.parse(SUDAN_EVENTS[0].date), sudanT1=Date.parse('2026-12-30');
+/* Schematic control regions (approx. shapes for reading the phases,
+   labelled as approximate in the legend — not surveyed frontlines). */
+const SUDAN_REGIONS={
+ khartoum:[[16.2,31.9],[16.2,33.2],[15.0,33.4],[14.8,32.0]],
+ darfur:[[16.0,22.0],[16.0,27.5],[11.0,27.8],[10.3,22.4]],
+ gezira:[[15.0,32.4],[15.0,34.3],[13.4,34.0],[13.5,32.6]],
+ kordofan:[[15.2,27.8],[15.2,32.4],[11.8,32.2],[11.5,28.2]],
+ east:[[18.5,34.0],[18.5,38.6],[12.2,38.2],[12.0,34.2]]
+};
+function sudanSetTime(frac){
+  const t=sudanT0+(sudanT1-sudanT0)*frac;
+  let current=null;
+  SUDAN_EVENTS.forEach((ev,i)=>{
+    const on=Date.parse(ev.date)<=t;
+    if(on) current=ev;
+    if(sudanMarkers[i]){ const el=sudanMarkers[i].getElement();
+      if(el){ el.style.display=on?'':'none'; el.classList.toggle('old', on && ev!==current); } }
+  });
+  /* Occupation colour phases */
+  const phase = (name,style)=>{ const l=sudanControlLayers[name]; if(l) l.setStyle(style); };
+  const rsf={color:'#ff2d2d',weight:2,fillColor:'#ff2d2d',fillOpacity:.34};
+  const rsfLight={color:'#ff2d2d',weight:2,fillColor:'#ff2d2d',fillOpacity:.16};
+  const saf={color:'#00f0ff',weight:2,fillColor:'#00f0ff',fillOpacity:.20};
+  const none={color:'#ff2d2d',weight:0,fillOpacity:0};
+  phase('khartoum', t<Date.parse('2025-03-25') ? rsf : saf);
+  phase('darfur', t<Date.parse('2023-11-04') ? rsfLight : rsf);
+  phase('gezira', t<Date.parse('2023-12-18') ? none : (t<Date.parse('2025-03-25') ? rsf : saf));
+  phase('kordofan', t<Date.parse('2026-01-01') ? rsfLight : rsf);
+  phase('east', saf); /* army holds north/east; Gedaref hotspot is a marker only, control unconfirmed */
+  $('sudanDate').textContent=new Date(t).toISOString().slice(0,10);
+  $('sudanEventLabel').innerHTML=current
+    ? `${current.icon} <b>${current.city}</b> · ${current.date} — ${current.label} · <a href="${current.src}" target="_blank" rel="noopener noreferrer">${current.srcName} ↗</a>`
+    : 'Press play — the story starts in April 2023.';
+  $('sudanScrub').value=Math.round(frac*1000);
+}
+function sudanStop(){ sudanPlaying=false; clearInterval(sudanTimer); const b=$('sudanPlay'); if(b)b.textContent='▶'; }
+async function openSudanMap(){
+  if(sudanMapOpen || focusId!=='sudan' || customFocus) return;
+  sudanMapOpen=true;
+  try{ await loadCubaMapLib(); }catch(err){ sudanMapOpen=false; return; }
+  if(focusId!=='sudan'){ sudanMapOpen=false; return; }
+  $('sudanMapWrap').hidden=false; syncDetailMapHint();
+  if(!sudanMap){
+    const bounds=L.latLngBounds([3.5,21.0],[23.0,39.5]); /* regional: neighbors in frame */
+    sudanMap=L.map('sudanMap',{zoomControl:true,minZoom:4,maxZoom:15,maxBounds:bounds.pad(0.15),maxBoundsViscosity:0.85});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(sudanMap);
+    ['Egypt','Libya','Chad','Central African Republic','S. Sudan','Ethiopia','Eritrea'].forEach(name=>{
+      const f=countries.find(x=>countryName(x)===name); if(!f) return;
+      L.geoJSON(f,{style:{color:'#00f0ff',weight:2,opacity:.8,fillColor:'#00f0ff',fillOpacity:0.03}}).addTo(sudanMap);
+    });
+    [['🇪🇬 Egypt',26.8,30.8],['🇹🇩 Chad — Khartoum accuses it of backing RSF; Chad denies',15.0,18.7],['🇪🇹 Ethiopia — “aggressor state” claim, denied',9.1,40.5],['🇪🇷 Eritrea',15.3,38.9],['South Sudan',7.9,30.0]].forEach(([label,lat,lng])=>{
+      L.marker([lat,lng],{interactive:false,icon:L.divIcon({className:'regionLabel',iconSize:[320,24],iconAnchor:[160,12],html:`<span>${label}</span>`})}).addTo(sudanMap);
+    });
+    const sudan=countries.find(f=>countryName(f)==='Sudan');
+    if(sudan) L.geoJSON(sudan,{style:{color:'#ffd700',weight:3,opacity:1,fillColor:'#ffd700',fillOpacity:0.05}}).addTo(sudanMap);
+    for(const [name,coords] of Object.entries(SUDAN_REGIONS))
+      sudanControlLayers[name]=L.polygon(coords,{interactive:false}).addTo(sudanMap);
+    sudanMarkers=SUDAN_EVENTS.map(ev=>{
+      const icon=L.divIcon({className:'sudanEventIcon',iconSize:[170,84],iconAnchor:[85,72],
+        html:`<span class="weapon">${ev.icon}</span><span class="boom">💥</span><span class="tag">${ev.city} · ${ev.date}</span>`});
+      return L.marker([ev.lat,ev.lng],{icon,interactive:false}).addTo(sudanMap);
+    });
+    $('sudanTicks').innerHTML=SUDAN_EVENTS.map(ev=>
+      `<i style="left:${((Date.parse(ev.date)-sudanT0)/(sudanT1-sudanT0)*100).toFixed(2)}%" title="${ev.date} ${ev.city}"></i>`).join('');
+    $('sudanScrub').addEventListener('input',ev=>{ sudanStop(); sudanSetTime(ev.target.value/1000); });
+    $('sudanPlay').onclick=()=>{
+      if(sudanPlaying){ sudanStop(); return; }
+      sudanPlaying=true; $('sudanPlay').textContent='⏸';
+      let frac=$('sudanScrub').value/1000; if(frac>=0.999) frac=0;
+      sudanTimer=setInterval(()=>{ frac+=0.0022; if(frac>=1){frac=1;sudanStop();} sudanSetTime(frac); },50);
+    };
+    sudanMap.fitBounds(L.latLngBounds([9.5,21.8],[22.2,38.6]));
+    sudanMap.on('zoomend',()=>{ if(sudanMap.getZoom()<=4) closeSudanMap(); });
+  }
+  sudanSetTime($('sudanScrub').value/1000);
+  setTimeout(()=>sudanMap.invalidateSize(),60);
+  wakeUI();
+}
+function closeSudanMap(){
+  if(!sudanMapOpen) return;
+  sudanStop(); sudanMapOpen=false; $('sudanMapWrap').hidden=true; syncDetailMapHint();
+  altitude=1.45; globe.pointOfView({lat:15,lng:30,altitude:1.45},0); wakeUI();
+}
+function maybeSudanMap(){
+  if(focusId==='sudan' && !customFocus && altitude<0.62) openSudanMap();
+  else if(sudanMapOpen && focusId!=='sudan') closeSudanMap();
+}
+
+/* History branch (Bo, 29 Dec 2026): By country (countries only, then
+   latest timeline + events newest->oldest) or Choose an era (era ->
+   conflicts in that era). No listing everything at once. */
+const CUBA_EVENTS=[
+ {date:'2026-12-28',lat:23.11,lng:-82.37,icon:'💥',city:'Port of Havana',label:'US attack on military facility and naval shipyard',src:'https://www.reuters.com/world/americas/us-strikes-cuba-what-we-know-so-far-2026-12-28/',srcName:'Reuters'}
+];
+const HISTORY_COUNTRIES=[
+ {id:'iraq',name:'Iraq',flag:'🇮🇶',events:IRAQ_EVENTS},
+ {id:'iran',name:'Iran',flag:'🇮🇷',events:IRAN_EVENTS},
+ {id:'israel',name:'Israel',flag:'🇮🇱',events:ISRAEL_EVENTS},
+ {id:'cuba',name:'Cuba',flag:'🇨🇺',events:CUBA_EVENTS},
+ {id:'sudan',name:'Sudan',flag:'🇸🇩',events:SUDAN_EVENTS}
+];
+let historyMode='country', historyCountry=null, historyEra=null;
+const HISTORY_ERAS=[
+ {id:'2000s',name:'2000s',from:'2000-01-01',to:'2009-12-31'},
+ {id:'2010s',name:'2010s',from:'2010-01-01',to:'2019-12-31'},
+ {id:'2020s',name:'2020s',from:'2020-01-01',to:'2029-12-31'}
+];
+const HISTORY_CONFLICTS=[
+ {country:'iraq',name:'Iraq War',from:'2003-01-01',to:'2011-12-31'},
+ {country:'iraq',name:'War against ISIS in Iraq',from:'2014-01-01',to:'2017-12-31'},
+ {country:'israel',name:'Israel — Gaza & Lebanon war',from:'2023-01-01',to:'2026-12-31'},
+ {country:'iran',name:'Iran — Israel & USA conflict',from:'2024-01-01',to:'2026-12-31'},
+ {country:'cuba',name:'US attack on Cuba',from:'2026-01-01',to:'2026-12-31'},
+ {country:'sudan',name:'Sudan civil war',from:'2023-01-01',to:'2026-12-31'}
+];
+function sortedEvents(c){ return [...c.events].sort((a,b)=>b.date.localeCompare(a.date)); }
+function historyEventButton(c,ev,showCountry){
+  return `<button class="historyEvent" type="button" data-history-country="${c.id}" data-history-date="${ev.date}" data-history-city="${ev.city}"><span class="hDate">${ev.date}</span>${showCountry?`<span class="hCountry">${c.name}</span>`:''}<span>${ev.icon} ${ev.city} — ${ev.label}</span></button>`;
+}
+function renderHistory(){
+  $('historyByCountry').classList.toggle('active',historyMode==='country');
+  $('historyByEra').classList.toggle('active',historyMode==='era');
+  if(historyMode==='country'){
+    /* Countries only first — no event metež. Selected country expands
+       below with events newest -> oldest. */
+    $('historyList').innerHTML=HISTORY_COUNTRIES.map(c=>{
+      const evs=sortedEvents(c), open=historyCountry===c.id;
+      return `<div class="historyCountry"><button type="button" data-history-open="${c.id}" aria-expanded="${open}">${c.flag} ${c.name}<small>${evs.length} events · latest ${evs[0].date}</small></button>`+
+        (open?evs.map(ev=>historyEventButton(c,ev,false)).join(''):'')+'</div>';
+    }).join('');
+  }else if(!historyEra){
+    $('historyList').innerHTML='<div class="historyPrompt">Choose an era</div>'+HISTORY_ERAS.map(era=>{
+      const n=HISTORY_CONFLICTS.filter(x=>x.from<=era.to && x.to>=era.from).length;
+      return `<button class="historyEra" type="button" data-history-era="${era.id}">${era.name}<small>${n} conflicts</small></button>`;
+    }).join('');
+  }else{
+    const era=HISTORY_ERAS.find(x=>x.id===historyEra);
+    const conflicts=HISTORY_CONFLICTS.filter(x=>x.from<=era.to && x.to>=era.from);
+    $('historyList').innerHTML=`<button class="historyBack" type="button" data-history-eras>← Choose an era</button><div class="historyPrompt">${era.name} conflicts</div>`+
+      conflicts.map((x,i)=>{const c=HISTORY_COUNTRIES.find(y=>y.id===x.country);
+        return `<button class="historyEra" type="button" data-history-conflict="${i}">${c.flag} ${x.name}<small>${x.from.slice(0,4)}–${x.to.slice(0,4)}</small></button>`;}).join('');
+    $('historyList').querySelector('[data-history-eras]').onclick=()=>{historyEra=null;renderHistory();wakeUI();};
+    $('historyList').querySelectorAll('[data-history-conflict]').forEach(b=>b.onclick=()=>{
+      const x=conflicts[+b.dataset.historyConflict], c=HISTORY_COUNTRIES.find(y=>y.id===x.country);
+      const ev=[...c.events].filter(e=>e.date>=x.from&&e.date<=x.to).sort((a,b)=>a.date.localeCompare(b.date))[0];
+      if(ev) openHistoryEvent(c.id,ev);
+    });
+  }
+  $('historyList').querySelectorAll('[data-history-open]').forEach(b=>
+    b.onclick=()=>openHistoryCountry(b.dataset.historyOpen));
+  $('historyList').querySelectorAll('[data-history-era]').forEach(b=>
+    b.onclick=()=>{historyEra=b.dataset.historyEra;renderHistory();wakeUI();});
+  $('historyList').querySelectorAll('[data-history-country]').forEach(b=>
+    b.onclick=()=>{
+      const c=HISTORY_COUNTRIES.find(x=>x.id===b.dataset.historyCountry);
+      const ev=c && c.events.find(e=>e.date===b.dataset.historyDate && e.city===b.dataset.historyCity);
+      if(c && ev) openHistoryEvent(c.id,ev);
+    });
+}
+async function openHistoryCountry(id){
+  const c=HISTORY_COUNTRIES.find(x=>x.id===id);
+  if(!c) return;
+  historyCountry=id; renderHistory(); /* expanded list waits below, newest first */
+  openHistoryEvent(id,sortedEvents(c)[0]); /* opens latest conflict timeline */
+}
+async function openHistoryEvent(id,ev){
+  setBranch('history',false); setFocus(id);
+  $('question').textContent='History — who, where, when?';
+  if(id==='iraq'){
+    await openIraqMap();
+    iraqStop(); iraqSetTime((Date.parse(ev.date)-iraqT0)/(iraqT1-iraqT0));
+    if(iraqMap) iraqMap.setView([ev.lat,ev.lng],Math.max(iraqMap.getZoom(),8));
+  }else if(id==='iran'){
+    await openIranMap();
+    iranStop(); iranSetTime((Date.parse(ev.date)-iranT0)/(iranT1-iranT0));
+    if(iranMap) iranMap.setView([ev.lat,ev.lng],Math.max(iranMap.getZoom(),8));
+  }else if(id==='israel'){
+    await openIsraelMap();
+    israelStop(); israelSetTime((Date.parse(ev.date)-israelT0)/(israelT1-israelT0));
+    if(israelMap) israelMap.setView([ev.lat,ev.lng],Math.max(israelMap.getZoom(),9));
+  }else if(id==='sudan'){
+    await openSudanMap();
+    sudanStop(); sudanSetTime((Date.parse(ev.date)-sudanT0)/(sudanT1-sudanT0));
+    if(sudanMap) sudanMap.setView([ev.lat,ev.lng],Math.max(sudanMap.getZoom(),7));
+  }else if(id==='cuba'){
+    await openCubaMap();
+    if(cubaMap) cubaMap.setView([ev.lat,ev.lng],Math.max(cubaMap.getZoom(),9));
+  }
+  wakeUI();
 }
 
 function renderBadges(){
@@ -597,13 +1204,20 @@ function renderBadges(){
     if(Math.abs(c.lat) > 78) return null;
     return { lat:c.lat, lng:c.lng, code, kind:'small' };
   }).filter(Boolean);
-  globe.htmlElementsData([...small, ...badges])
+  attackEl = null; attackClose = null;
+  const attack = (focusId==='cuba' && !customFocus) ? [{lat:23.11,lng:-82.37,kind:'attack'}] : [];
+  globe.htmlElementsData([...small, ...badges, ...attack])
     .htmlLat(d => d.lat).htmlLng(d => d.lng)
     .htmlAltitude(0.045)
     .htmlElement(d => {
       const el = document.createElement('div');
       if(d.kind === 'small'){
         el.innerHTML = `<img class="smallFlag" src="https://flagcdn.com/w40/${d.code}.png" alt="">`;
+      } else if(d.kind === 'attack'){
+        /* Past event, not ongoing (Bo, 29 Dec 2026): default globe view
+           shows only explosion sign, no plane. Zoomed close to Cuba, a
+           static plane sits above the fire. No flying loop, no ribbons. */
+        attackEl = el; attackClose = null; updateAttackMarker();
       } else {
         const a = ACTORS[d.id];
         el.innerHTML = `<div class="flagBadge${d.main?' main':''}"><img src="${a.flag}" alt="${a.name} flag"><span>${a.name} ${d.pct}%</span></div>`;
@@ -618,7 +1232,8 @@ function renderLegend(vals, main){
     $('legend').innerHTML = '<span class="legendItem">Following this situation — pressure is added when confirmed by independent sources.</span>';
     return;
   }
-  $('legend').innerHTML = vals.map(([id,pct]) => {
+  const sudanNote = focusId==='sudan' ? '<span class="legendItem">Two armies fight inside Sudan. Outside claims: Sudan accuses UAE and Chad of backing the RSF and calls Ethiopia an “aggressor state” (27 Dec 2026) — all three deny it. Egypt backs the army.</span>' : '';
+  $('legend').innerHTML = sudanNote + vals.map(([id,pct]) => {
     const a = ACTORS[id];
     return `<span class="legendItem${id===main?' main':''}"><img src="${a.flag}" alt="${a.name} flag">${a.name} <b>${pct}%</b></span>`;
   }).join('');
@@ -635,12 +1250,18 @@ function renderTabs(){
 }
 
 function setFocus(id, move = true){
+  if(id!=='cuba' && cubaMapOpen) closeCubaMap();
+  if(id!=='iraq' && iraqMapOpen) closeIraqMap();
+  if(id!=='iran' && iranMapOpen) closeIranMap();
+  if(id!=='israel' && israelMapOpen) closeIsraelMap();
+  if(id!=='sudan' && sudanMapOpen) closeSudanMap();
   focusId = id; customFocus = null;
   const sc = SCENARIOS[id];
   $('question').textContent = sc.question;
-  $('hint').textContent = 'Click any country and see who is pressuring it.';
+  $('hint').textContent = 'Click any country and see who is pressuring it. Double-click Cuba, Iran, Israel or Sudan for the detailed map.';
   document.querySelectorAll('[data-focus]').forEach(b =>
     b.classList.toggle('active', b.dataset.focus === id));
+  altitude = sc.view.altitude;
   renderAll();
   if(move) globe.pointOfView(sc.view, 0); /* settle directly, no travel animation */
 }
@@ -666,18 +1287,24 @@ function setCustomFocus(name, center){
    Greenland/Cuba have a confirmed pressure scenario, others show the plain
    following message. */
 function closeMenu(){ $('menu').hidden = true; $('menuBtn').setAttribute('aria-expanded','false'); }
-function closeViews(){ $('viewsMenu').hidden = true; $('viewsBtn').setAttribute('aria-expanded','false'); }
+function closeHistory(){ $('historyMenu').hidden = true; }
 function toggleMenu(){
   const m = $('menu'); const open = m.hidden;
-  closeViews(); m.hidden = !open;
+  m.hidden = !open;
   $('menuBtn').setAttribute('aria-expanded', String(open));
   if(open) $('menuSearch').focus();
   wakeUI();
 }
-function toggleViews(){
-  const m = $('viewsMenu'); const open = m.hidden;
-  closeMenu(); m.hidden = !open;
-  $('viewsBtn').setAttribute('aria-expanded', String(open));
+function setBranch(branch,render=true){
+  currentView = branch==='history' ? 'history' : 'global';
+  document.body.classList.toggle('branch-history',branch==='history');
+  $('branchPressure').classList.toggle('active',branch==='pressure');
+  $('branchHistory').classList.toggle('active',branch==='history');
+  $('branchPressure').setAttribute('aria-pressed',String(branch==='pressure'));
+  $('branchHistory').setAttribute('aria-pressed',String(branch==='history'));
+  $('historyMenu').hidden = branch!=='history';
+  if(branch==='history'){ closeMenu(); closeIraqMap(); $('question').textContent='History — pick a country or an era'; if(render) renderHistory(); }
+  else { const sc=SCENARIOS[focusId]; if(sc && !customFocus) $('question').textContent=sc.question; }
   wakeUI();
 }
 function renderMenu(filter = ''){
@@ -711,7 +1338,7 @@ function renderMenu(filter = ''){
 function wakeUI(){
   document.body.classList.remove('ui-hidden');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if(!$('menu').hidden || !$('viewsMenu').hidden) wakeUI(); else document.body.classList.add('ui-hidden'); }, 6000);
+  idleTimer = setTimeout(() => { if(!$('menu').hidden || !$('historyMenu').hidden) wakeUI(); else document.body.classList.add('ui-hidden'); }, 6000);
 }
 
 async function init(){
@@ -724,6 +1351,7 @@ async function init(){
   $('globe').addEventListener('pointerdown', () => { controls.autoRotate = false; wakeUI(); }, { passive:true });
   globe.onZoom(pov => {
     altitude = pov.altitude;
+    updateAttackMarker(); maybeCubaMap(); maybeIraqMap(); maybeIranMap(); maybeIsraelMap(); maybeSudanMap();
     /* Badges shrink gracefully on zoom but stay readable. */
     const s = Math.max(0.68, Math.min(1.15, 0.55 + altitude * 0.3));
     document.documentElement.style.setProperty('--badge-scale', s.toFixed(2));
@@ -732,13 +1360,39 @@ async function init(){
   });
   globe.onPolygonClick(f => {
     const name = countryName(f);
+    const now = Date.now();
+    const isDouble = lastPolyClick.name === name && now - lastPolyClick.time < 500;
+    lastPolyClick = { name, time: now };
     const hit = Object.entries(SCENARIOS).find(([,sc]) => sc.country === name);
     if(hit) setFocus(hit[0]);
     else {
       const c = centerOf(f);
       if(c && name) setCustomFocus(name, c); /* gold focus, no invented pressurers */
     }
+    /* Bo, 29 Dec 2026: fast double-click a country auto-zooms/opens its
+       detailed hologram map directly, no manual zoom hunting. Cuba/Iran (and Iraq in History)
+       have detailed maps; any other country zooms in close on the globe. */
+    if(isDouble){
+      lastPolyClick = { name:null, time:0 };
+      if(hit && hit[0]==='cuba') openCubaMap();
+      else if(hit && hit[0]==='iraq' && currentView==='history') openIraqMap();
+      else if(hit && hit[0]==='iran') openIranMap();
+      else if(hit && hit[0]==='israel') openIsraelMap();
+      else if(hit && hit[0]==='sudan') openSudanMap();
+      else {
+        const c = centerOf(f);
+        if(c){ altitude = 0.55; globe.pointOfView({lat:c.lat,lng:c.lng,altitude:0.55}, 600); }
+      }
+    }
     wakeUI();
+  });
+  /* Double-click anywhere on globe while Cuba/Iran in focus (Iraq only in History) also opens map. */
+  $('globe').addEventListener('dblclick', e => {
+    if(focusId==='cuba' && !customFocus){ e.preventDefault(); openCubaMap(); }
+    else if(focusId==='iraq' && !customFocus && currentView==='history'){ e.preventDefault(); openIraqMap(); }
+    else if(focusId==='iran' && !customFocus){ e.preventDefault(); openIranMap(); }
+    else if(focusId==='israel' && !customFocus){ e.preventDefault(); openIsraelMap(); }
+    else if(focusId==='sudan' && !customFocus){ e.preventDefault(); openSudanMap(); }
   });
 
   const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
@@ -751,14 +1405,21 @@ async function init(){
   renderMenu();
   $('menuBtn').onclick = e => { e.stopPropagation(); toggleMenu(); };
   $('menuClose').onclick = () => { closeMenu(); wakeUI(); };
-  $('viewsBtn').onclick = e => { e.stopPropagation(); toggleViews(); };
-  $('viewsClose').onclick = () => { closeViews(); wakeUI(); };
-  $('viewGlobal').onclick = () => { closeViews(); wakeUI(); };
+  $('branchPressure').onclick = () => setBranch('pressure');
+  $('branchHistory').onclick = () => setBranch('history');
+  $('historyClose').onclick = () => setBranch('pressure');
+  $('historyByCountry').onclick = () => { historyMode='country'; renderHistory(); wakeUI(); };
+  $('historyByEra').onclick = () => { historyMode='era'; historyEra=null; renderHistory(); wakeUI(); };
   $('menuSearch').addEventListener('input', e => { renderMenu(e.target.value); wakeUI(); });
   setFocus('cuba'); /* latest news opens the page */
   wakeUI();
   ['mousemove','touchstart','click'].forEach(ev =>
     window.addEventListener(ev, wakeUI, { passive:true }));
+  $('cubaMapClose').onclick = () => closeCubaMap();
+  $('iraqMapClose').onclick = () => closeIraqMap();
+  $('iranMapClose').onclick = () => closeIranMap();
+  $('israelMapClose').onclick = () => closeIsraelMap();
+  $('sudanMapClose').onclick = () => closeSudanMap();
   $('hideBtn').onclick = e => { e.stopPropagation(); document.body.classList.add('ui-hidden'); };
   document.querySelectorAll('[data-focus]').forEach(b =>
     b.onclick = () => { setFocus(b.dataset.focus); wakeUI(); });
