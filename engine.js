@@ -652,10 +652,10 @@ function loadCubaMapLib(){
   if(cubaMapLoading) return cubaMapLoading;
   cubaMapLoading = new Promise((resolve,reject)=>{
     const css=document.createElement('link'); css.rel='stylesheet';
-    css.href='vendor/leaflet.css?v=20270102-ukraine-map-v8';
+    css.href='vendor/leaflet.css?v=20270102-ukraine-occupation-v9';
     document.head.appendChild(css);
     const js=document.createElement('script');
-    js.src='vendor/leaflet.js?v=20270102-ukraine-map-v8';
+    js.src='vendor/leaflet.js?v=20270102-ukraine-occupation-v9';
     js.onload=resolve; js.onerror=reject; document.head.appendChild(js);
   });
   return cubaMapLoading;
@@ -1162,7 +1162,8 @@ const UKRAINE_REGIONS={
  south:[[47.4,31.8],[47.4,37.8],[46.0,37.6],[45.9,32.0]],
  khersonWest:[[47.2,31.6],[47.2,32.7],[46.4,32.7],[46.4,31.7]],
  kharkiv:[[50.5,35.8],[50.5,38.2],[49.2,38.0],[49.1,36.0]],
- kyivNorth:[[51.6,29.4],[51.6,31.8],[50.4,31.7],[50.3,29.6]]
+ kyivNorth:[[51.6,29.4],[51.6,31.8],[50.4,31.7],[50.3,29.6]],
+ ukraineHeld:[[52.3,22.2],[52.3,35.6],[50.2,36.8],[49.0,36.9],[47.6,35.8],[46.8,32.8],[46.2,30.6],[45.4,29.6],[47.8,22.4]]
 };
 function ukraineSetTime(frac){
   const t=ukraineT0+(ukraineT1-ukraineT0)*frac;
@@ -1173,11 +1174,13 @@ function ukraineSetTime(frac){
     if(ukraineMarkers[i]){ const el=ukraineMarkers[i].getElement();
       if(el){ el.style.display=on?'':'none'; el.classList.toggle('old', on && ev!==current); } }
   });
-  const phase=(name,style)=>{ const l=ukraineControlLayers[name]; if(l) l.setStyle(style); };
-  const rus={color:'#ff4040',weight:4,opacity:1,fillColor:'#ff1a1a',fillOpacity:.62};
-  const rusLight={color:'#ff4040',weight:3,opacity:.95,fillColor:'#ff1a1a',fillOpacity:.28};
+  const phase=(name,style)=>{ const l=ukraineControlLayers[name]; if(l){ l.setStyle(style); if(l.bringToFront) l.bringToFront(); } };
+  const rus={color:'#ff2222',weight:6,opacity:1,fillColor:'#ff0000',fillOpacity:.82};
+  const ukr={color:'#00f0ff',weight:5,opacity:1,fillColor:'#00cfff',fillOpacity:.58};
+  const rusLight={color:'#ff4040',weight:4,opacity:1,fillColor:'#ff1a1a',fillOpacity:.48};
   const none={color:'#ff2d2d',weight:0,fillOpacity:0};
   const D=d=>Date.parse(d);
+  phase('ukraineHeld', ukr);
   phase('crimea', t<D('2014-03-18')?none:rus);
   phase('donbas', t<D('2022-02-24')?rusLight:rus);
   phase('south', t<D('2022-02-24')?none:rus);
@@ -1212,7 +1215,9 @@ async function openUkraineMap(){
   if(focusId!=='ukraine'){ ukraineMapOpen=false; return; }
   $('ukraineMapWrap').hidden=false; syncDetailMapHint();
   if(!ukraineMap){
-    ukraineMap=L.map('ukraineMap',{zoomControl:true,zoomSnap:.25,minZoom:4,maxZoom:15});
+    ukraineMap=L.map('ukraineMap',{zoomControl:true,zoomSnap:.25,minZoom:4,maxZoom:15,renderer:L.svg({padding:.5})});
+    ukraineMap.createPane('ukraineControlPane'); ukraineMap.getPane('ukraineControlPane').style.zIndex=650; ukraineMap.getPane('ukraineControlPane').style.pointerEvents='none';
+    ukraineMap.createPane('ukraineLabelPane'); ukraineMap.getPane('ukraineLabelPane').style.zIndex=720; ukraineMap.getPane('ukraineLabelPane').style.pointerEvents='none';
     const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(ukraineMap);
     let tileErr=0; tiles.on('tileerror',()=>{ if(++tileErr===3){ ukraineMap.removeLayer(tiles);
@@ -1222,19 +1227,19 @@ async function openUkraineMap(){
       L.geoJSON(f,{style:{color:'#7df9ff',weight:2.5,opacity:.95,fillColor:'#00f0ff',fillOpacity:0.05}}).addTo(ukraineMap);
     });
     [['🇷🇺 Russia',53.5,38.5],['🇧🇾 Belarus',53.7,28.0],['🇵🇱 Poland',52.2,20.5],['Black Sea',43.2,34.5],['Crimea',45.3,34.4]].forEach(([label,lat,lng])=>{
-      L.marker([lat,lng],{interactive:false,icon:L.divIcon({className:'regionLabel',iconSize:[220,24],iconAnchor:[110,12],html:`<span>${label}</span>`})}).addTo(ukraineMap);
+      L.marker([lat,lng],{interactive:false,pane:'ukraineLabelPane',icon:L.divIcon({className:'regionLabel',iconSize:[220,24],iconAnchor:[110,12],html:`<span>${label}</span>`})}).addTo(ukraineMap);
     });
     const ukraine=countries.find(f=>countryName(f)==='Ukraine');
     if(ukraine) L.geoJSON(ukraine,{style:{color:'#ffd700',weight:5,opacity:1,fillColor:'#ffd700',fillOpacity:0.08}}).addTo(ukraineMap);
     for(const [name,coords] of Object.entries(UKRAINE_REGIONS))
-      ukraineControlLayers[name]=L.polygon(coords,{interactive:false}).addTo(ukraineMap);
+      ukraineControlLayers[name]=L.polygon(coords,{interactive:false,pane:'ukraineControlPane',className:'ukraineControl'}).addTo(ukraineMap);
     [['🔴 RUSSIA-HELD',48.4,38.6,'rsfZoneLabel'],['🔵 UKRAINE',49.6,27.5,'safZoneLabel']].forEach(([label,lat,lng,cls])=>{
-      L.marker([lat,lng],{interactive:false,zIndexOffset:900,icon:L.divIcon({className:cls,iconSize:[260,40],iconAnchor:[130,20],html:`<span>${label}</span>`})}).addTo(ukraineMap);
+      L.marker([lat,lng],{interactive:false,pane:'ukraineLabelPane',zIndexOffset:900,icon:L.divIcon({className:cls,iconSize:[260,40],iconAnchor:[130,20],html:`<span>${label}</span>`})}).addTo(ukraineMap);
     });
     ukraineMarkers=UKRAINE_EVENTS.map(ev=>{
       const icon=L.divIcon({className:'ukraineEventIcon',iconSize:[170,84],iconAnchor:[85,72],
         html:`<span class="ring"></span><span class="weapon">${ev.icon}</span><span class="boom">💥</span><span class="tag">${ev.city} · ${ev.date}</span>`});
-      return L.marker([ev.lat,ev.lng],{icon,interactive:false,zIndexOffset:1000}).addTo(ukraineMap);
+      return L.marker([ev.lat,ev.lng],{icon,interactive:false,pane:'ukraineLabelPane',zIndexOffset:1000}).addTo(ukraineMap);
     });
     $('ukraineTicks').innerHTML=UKRAINE_EVENTS.map(ev=>
       `<i style="left:${((Date.parse(ev.date)-ukraineT0)/(ukraineT1-ukraineT0)*100).toFixed(2)}%" title="${ev.date} ${ev.city}"></i>`).join('');
@@ -1526,7 +1531,7 @@ function wakeUI(){
 
 function loadScriptOnce(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));document.head.appendChild(s);});}
 async function ensureLibs(){
-  const bust='?v=20270102-ukraine-map-v8&r='+Date.now();
+  const bust='?v=20270102-ukraine-occupation-v9&r='+Date.now();
   if(!window.Globe) await loadScriptOnce('vendor/globe.gl.min.js'+bust);
   if(!window.topojson) await loadScriptOnce('vendor/topojson-client.min.js'+bust);
   if(!window.Globe) throw new Error('Globe library missing');
@@ -1596,7 +1601,7 @@ async function init(){
 
   /* Local data first (Firefox/VPN may block jsDelivr), CDN only as fallback. */
   let topo = null, lastErr = null;
-  for(const url of ['vendor/countries-110m.json?v=20270102-ukraine-map-v8',
+  for(const url of ['vendor/countries-110m.json?v=20270102-ukraine-occupation-v9',
                     'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
                     'https://unpkg.com/world-atlas@2/countries-110m.json']){
     try{ const res = await fetch(url,{cache:'no-store'}); if(!res.ok) throw new Error(url+' '+res.status); topo = await res.json(); break; }
